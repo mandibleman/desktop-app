@@ -97,7 +97,7 @@ class FileUploader(QThread):
         # Read these from the epub themselves
         # note this only works on ACTUAL epubs, not the currently Sol processed ones.
         file_title, file_author = get_epub_metadata(self.file_path)
-        
+
         # todo here -- Sol process the epub before sending it.
      
         file_size = len(file_content)
@@ -146,7 +146,7 @@ class FileUploader(QThread):
             print("Writing Checksum..." + " " + str(checksum))
             ser.write((str(checksum) + '\n').encode('utf-8'))
             self.serial_wait()
-            chunk_size = 8192
+            chunk_size = 1024
             print("Writing File content...")
             total_chunks = len(file_content) // chunk_size + (1 if len(file_content) % chunk_size else 0)
             for i in range(0, len(file_content), chunk_size):
@@ -185,11 +185,20 @@ class MainWindow(QWidget):
         self.timer.start(100)  # Check every 100 milliseconds
 
     def updateImage(self):
-        data = self.ser.read(8192)
-        if len(data) == 8192:
+        total_data = bytearray()
+        chunk_size = 1024
+        total_size = 8192
+        while len(total_data) < total_size:
+            chunk = self.ser.read(chunk_size)
+            total_data.extend(chunk)
+            if len(chunk) < chunk_size:
+                break  # Stop reading if the chunk size is less than expected (end of data or timeout)
+
+        if len(total_data) == total_size:
+            data = total_data
             image = Image.frombytes('1', (256, 256), data)
-            off_white = (245, 245, 245)
-            off_black = (30, 30, 30)
+            off_white = (230, 230, 230)
+            off_black = (40, 40, 40)
             image_rgb = Image.new('RGB', image.size, off_white)
             pixels = image.load()
             pixels_rgb = image_rgb.load()
@@ -226,7 +235,7 @@ class MainWindow(QWidget):
 
         h_layout_port = QHBoxLayout()
         self.port_label = QLabel("Serial Port:")
-        self.port_entry = QLineEdit('/dev/cu.usbmodem40963')
+        self.port_entry = QLineEdit('/dev/cu.usbmodemsolreader3')
         h_layout_port.addWidget(self.port_label)
         h_layout_port.addWidget(self.port_entry)
 
