@@ -4,17 +4,19 @@ import time
 import os
 import re
 import threading
+from PIL import Image
 from PyQt6.QtWidgets import (QApplication, QWidget, QLabel, QLineEdit, QPushButton, 
                              QProgressBar, QVBoxLayout, QHBoxLayout, QFileDialog, QMessageBox)
-from PyQt6.QtGui import QPixmap
-from PyQt6.QtCore import Qt, QThread, pyqtSignal
+from PyQt6.QtGui import QImage, QPixmap
+from PyQt6.QtCore import Qt, QThread, QTimer, pyqtSignal
 from ebooklib import epub
+
 import os
 
 CONTROL_SEQUENCE = "START_FILE_TRANSFER"
 RESTART_SEQUENCE = "RESTART"
 DEVICE_INFO_SEQUENCE = "DEVICE_INFO"
-
+MIRROR_COMMAND = "MIRROR"
 
 def get_epub_metadata(epub_path):
     if not os.path.isfile(epub_path):
@@ -70,6 +72,7 @@ class FileUploader(QThread):
         return checksum
 
     def run(self):
+
         try:
             ser = serial.Serial(self.port, self.baudrate, timeout=1)
         except serial.SerialException as e:
@@ -176,6 +179,30 @@ class MainWindow(QWidget):
 
         self.init_ui()
 
+    def initTimer(self):
+        self.timer = QTimer(self)
+        self.timer.timeout.connect(self.updateImage)
+        self.timer.start(100)  # Check every 100 milliseconds
+
+    def updateImage(self):
+        data = self.ser.read(8192)
+        if len(data) == 8192:
+            image = Image.frombytes('1', (256, 256), data)
+            off_white = (245, 245, 245)
+            off_black = (30, 30, 30)
+            image_rgb = Image.new('RGB', image.size, off_white)
+            pixels = image.load()
+            pixels_rgb = image_rgb.load()
+            for y in range(image.size[1]):
+                for x in range(image.size[0]):
+                    if pixels[x, y] == 0:
+                        pixels_rgb[x, y] = off_black
+            image_data = image_rgb.tobytes()
+            qimage = QImage(image_data, image_rgb.width, image_rgb.height, QImage.Format.Format_RGB888)
+            pixmap = QPixmap.fromImage(qimage)
+            self.mirror_label.setPixmap(pixmap)
+
+
     def init_ui(self):
         self.setWindowTitle("Sol Book Uploader")
         self.resize(360, 400)  # Width: 600, Height: 400
@@ -227,10 +254,17 @@ class MainWindow(QWidget):
         self.get_device_info_button = QPushButton("Device Info")
         self.get_device_info_button.clicked.connect(self.device_info)
 
+        self.mirror_button = QPushButton("Mirror")
+        self.mirror_button.clicked.connect(self.toggle_mirror)
+
         h_layout_device_info = QHBoxLayout()
         self.device_info_entry = QLabel("   ")
         self.device_info_entry.setAlignment(Qt.AlignmentFlag.AlignCenter)
         h_layout_device_info.addWidget(self.device_info_entry)
+
+        mirror_device = QVBoxLayout()
+        self.mirror_label = QLabel()
+        self.mirror_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
         layout.addLayout(h_layout_logo_title)
         #these are useful for debugging
@@ -241,7 +275,9 @@ class MainWindow(QWidget):
         layout.addWidget(self.restart_button)
         layout.addWidget(self.get_device_info_button)
         layout.addLayout(h_layout_device_info)
-        
+        layout.addWidget(self.mirror_button)
+        layout.addWidget(self.mirror_label)
+
         self.setLayout(layout)
 
         # Set the stylesheet for dark theme
@@ -349,6 +385,29 @@ class MainWindow(QWidget):
             self.message.emit(f"Error: Failed to write to serial port. {e}")
         finally:
             ser.close()
+
+    def toggle_mirror(self):
+        try:
+            ser = serial.Serial(self.port_entry.text(), int(self.baudrate_entry.text()), timeout=1)
+        except serial.SerialException as e:
+            self.message.emit(f"Error: Could not open serial port {self.port}. {e}")
+            return
+        try:
+            ser.write((MIRROR_COMMAND + '\n').encode('utf-8'))
+            response = ser.read(8)
+
+            response_str = response.decode('utf-8').strip()
+            # Got the command successfully, so now read out the device info.
+            if response_str.startswith("SUCCESS"):
+                self.initTimer()
+                self.message.emit("Success: Toggled mirror mode!")
+            else:
+                self.message.emit("Failed to toggle mirror info.")
+        except serial.SerialException as e:
+            self.message.emit(f"Error: Failed to write to serial port. {e}")
+        finally:
+            self.ser = ser
+
 
     def update_progress(self, value):
         self.progress_bar.setValue(value)
