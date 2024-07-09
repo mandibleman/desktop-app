@@ -186,16 +186,25 @@ class MainWindow(QWidget):
 
     def updateImage(self):
         total_data = bytearray()
-        chunk_size = 1024
+        chunk_size_original = 1024
+        chunk_size = chunk_size_original
+        # eventually this should be set based on a handsake after the mirror command is sent
         total_size = 8192
         while len(total_data) < total_size:
+            if (total_size - len(total_data)) < chunk_size:
+                chunk_size = total_size - len(total_data)
+            else:
+                chunk_size = chunk_size_original
             chunk = self.ser.read(chunk_size)
             total_data.extend(chunk)
             if len(chunk) < chunk_size:
                 break  # Stop reading if the chunk size is less than expected (end of data or timeout)
-
+            # Stop reading if we got our full buffer already
+            if chunk_size != chunk_size_original:
+                break
         if len(total_data) == total_size:
             data = total_data
+            # MAGIC NUMBERS HERE TOO -- should receive from device
             image = Image.frombytes('1', (256, 256), data)
             off_white = (230, 230, 230)
             off_black = (40, 40, 40)
@@ -235,7 +244,7 @@ class MainWindow(QWidget):
 
         h_layout_port = QHBoxLayout()
         self.port_label = QLabel("Serial Port:")
-        self.port_entry = QLineEdit('/dev/cu.usbmodemsolreader3')
+        self.port_entry = QLineEdit('/dev/cu.usbmodemsolreader1')
         h_layout_port.addWidget(self.port_label)
         h_layout_port.addWidget(self.port_entry)
 
