@@ -6,7 +6,7 @@ This is the desktop app that supports direct file transfer as its primary purpos
 
 The app `direct-gui-qt.py` can currently restart the device, get device info, and mirror the display.
 
-Another app `sol-word.py` demonstrates controlling the device via bluetooth (the same way the Sol Mobile app Remote does) and also sends keystrokes to the device via bluetooth. Note that this does not implement auth via pairing so the firmware must have auth disabled for the bluetooth communication to occur. We may wish to have a superuser auth that these things can send to override pairing auth, but we'll need to consider the security ramifications of that.
+Another app `sol-word.py` demonstrates controlling the device via bluetooth (the same way the Sol Mobile app Remote does) and also sends keystrokes to the device via bluetooth. Note that this does not implement auth via pairing so the firmware must have auth disabled for the bluetooth communication to occur. We may wish to have a superuser auth that these things can send to override pairing auth, but we'll need to consider the security ramifications of that. Alternately, we could auth the user in the desktop app by opening up a browser and registering a universal link on each platform so the website can notify the app that the token is ready to be shared. As we don't necesssarily need bluetooth connection now, this is a lower priority.
 
 These are both in prototype form at the moment.
 
@@ -79,7 +79,7 @@ Additionally, the app should implement a timeout when waiting for a response fro
 
 The app is responsible for processing EPUBs before sending them to the device.
 
-A note on processing EPUBs. From an architecutre standpoint, since we will now be processing EPUBs on the server as well as in the desktop app, we must determine the best way to keep this processing library as a single unit so that changes in one place are reflected in the other. We probably want the epub processing seperated into its own repo and built/combined into a library that both the cloud and desktop app use. We may also wish to implement some sort of versioning of the processing to be stored in the `json` entry so we know how the epub was processed.
+A note on processing EPUBs. From an architecutre standpoint, since we will now be processing EPUBs on the server as well as in the desktop app, we recognize that there will be two codebases doing processing. Rather than try to consolidate the codebases into one, given how small and light the processing code is, we'll simply duplicate it and not worry if they get out of sync slightly, as long as both on the cloud and on the desktop app, we verify that the proccessed EPUBs are valid. One way to mitigate potential errors and for tracking puropses is to add a `processed_by` field to the entry in the `readables.json` that includes whether the desktop app did the processing or the cloud did. We may also include a version of the app in case we need to track down a problem with a processed epub. 
 
 The app is responsible for all the same things the cloud is in processing an epub and sending it to the device. This means it should not only process the EPUB, but it should generate a `json` entry that can be added to the `readables.json` file. In addition to the usual descriptors found in that file, an entry indiciating `local` should be included so the device knows the file was directly upoaded and wasn't synced from the cloud. At this time, we will not sync `local` EPUBs back to the cloud but we should still do all the telemetry. On the device, we'll provide an option to turn off reading telemetry generally (but probably not with the granulatity of `local` versus `cloud`).
 
@@ -121,6 +121,15 @@ RX: [file chunk 3]
 
 Note that we will always chunk the file and the chunk size will be 1024. Note, we also chunk the stream that comes from the `MIRROR` command similarly. We may add dynamic chunk sizes down the road that the device and app can negotiate via handshake, but that seems unnecessary now.
 
+In our testing, we're getting ~50k/second transfer speed. We'd like to verify that the connection is still solid every ~500ms in case an interruption occurs. So for transfers more than 25k, every 25 chunks, we require an ack on the `COMMAND` port that the connection is still live. The ack looks like this:
+
+```
+TX: [CONTINUE|CANCEL]
+RX: [CONTINUE|CANCEL]
+```
+
+Either side can send a `CANCEL` at this point to stop the transfer. If a transfer is stopped, the both app and device should assume it must be started again from the top level command. If both app and device send `CONTINUE` then the next 25k chunks will be sent. Note that for the last set of chunks (25 or fewer), there will not be an ack -- just the following end of file ack.
+
 One the file has been recevied, the app will check the received file's checksum against the checksum provided in the handshake. If it's the same, the app will respond on the `COMMAND` port:
 
 ```
@@ -132,7 +141,6 @@ And if it's different:
 ```
 TX: ERROR
 ```
-
 
 For `SEND`, the communication is similar to `RECEIVE` but in reverse and with two files instead of one because we need the `json` entry as well as the EPUB. This is the handshake after the `SEND` ack.
 
@@ -163,7 +171,7 @@ After the json file is sent, the app will wait for an ack from the device on the
 RX: JSON_RECEIVED
 ```
 
-Then the app can proceed to sending the EPUB on the `TRANSFER` port:
+`json` data should not be 25k. So there won't be any need for the `CONTINUE`/`CANCEL` acks for that part. After the `JSON_RECEIVED` ack, the app can proceed to sending the EPUB on the `TRANSFER` port:
 
 ```
 TX: [EPUB chunk 1]
@@ -171,11 +179,19 @@ TX: [EPUB chunk 2]
 ...
 ```
 
-After the EPUB is sent, the app will wait for an ack from the device on the `COMMAND` port:
+Similar to the `RECEIVE` protocol, after 25 chunks, there will be a handshake to continue the transfer or cancel. But in this case, the device will initiate the handshake on the `COMMAND` port:
+
+```
+RX: [CONTINUE|CANCEL]
+TX: [CONTINUE|CANCEL]
+RX: [CONTINUE|CANCEL]
+```
+
+After the device receives the `CONTINUE` ack from the app, the app responds and the device has one more ack before the transfer continues. This is to keep continuity from other commands where before the app starts sending, it receieves the go-ahead from the device as the last part of the handshake. This might be overkill, but seems more intuitive than having this be the one exception to the other cases. Once the entire EPUB is sent, the device will perform a checksum and verify the checksum is correct. If it's incorrect, the device will send `ERROR`. The app will wait for an ack from the device on the `COMMAND` port:
 
 ```
 RX: [full path to filename for where to store EPUB on device]
 ```
 
-And when it receives that filename, it knows the file has been successfully transferred to the device.
+When the app receives the filename, it knows the file has been successfully transferred to the device.
 
