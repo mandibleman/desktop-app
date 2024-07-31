@@ -85,8 +85,8 @@ The `FILE` command initiates a file transfer. It has four arguments: The first a
 For example, on the `COMMAND` port:
 
 ```
-TX: FILE SEND JSON 987 243
-RX: FILE SEND JSON 987 243
+TX: FILE SEND JSON 987 a1c2e3
+RX: FILE SEND JSON 987 a1c2e3
 ```
 
 This will initiate a file SEND on the `TRANSFER` port after the receiver sends the acknowledgment. Once that transfer is complete and the receiver has verified the checksum, the receiver will send a last acknowledgement:
@@ -158,12 +158,12 @@ RX: TRANSFER BOOK [UUID]
 The UUID argument is optional as it is also found in the `json` for the book entry. Once the receiver has acknowledged the command, the sender can proceed to send the `json` and `epub` for the book using the generic transfer protocol above:
 
 ```
-TX: FILE SEND JSON 987 234
-RX: FILE SEND JSON 987 234
+TX: FILE SEND JSON 987 a1c2e3
+RX: FILE SEND JSON 987 a1c2e3
 [chunked json file sent on TRANSFER port]
 RX: FILE SEND SUCCESS
-TX: FILE SEND EPUB 432321 129
-RX: FILE SEND EPUB 432321 129
+TX: FILE SEND EPUB 432321 f4d3c2
+RX: FILE SEND EPUB 432321 f4d3c2
 [First 25 chunks of EPUB file sent on TRANSFER port]
 RX: CONTINUE
 TX: CONTINUE
