@@ -12,7 +12,7 @@ These are both in prototype form at the moment.
 
 ## Commands
 
-On mac, the device enumerates with two ports in `/dev` -- one is `/dev/cu.usbmodemsolreader1` (from hereon referred to as the `COMMAND` port) and the other is `dev/cu.usbmodemsolreader3` (from hereon referred to as the TRANSFER port). The device is always listening for commands on the `COMMAND` port while the other port is reserved for file transfers. The supported commands in the firmware version 1.0.6 are:
+On mac, the device enumerates with two ports in `/dev` -- one is `/dev/cu.usbmodemsolreader1` (from hereon referred to as the `COMMAND AND TRANSFER` port) and the other is `dev/cu.usbmodemsolreader3`. The latter port is only used for logging when the `LOGGING_ON` debug command is sent to the device. Any apps wishing to communicate commands and perform file transfers should only use the `COMMAND AND TRANSFER` port. The device is always listening for commands on the `COMMAND AND TRANSFER` port. The supported commands in the firmware version 1.0.6 are:
 
 `RESTART` Restart the device. When the command is successfully received, the device will respond over serial with `SUCCESS` (though we may consider changing this to respond with an echo of the command).
 
@@ -33,6 +33,8 @@ On mac, the device enumerates with two ports in `/dev` -- one is `/dev/cu.usbmod
 We likely will want to clean up this aspect of the protocol should we continue using this funcitonality. The direction would probably be to move it to the TRANSFER port where the device sends a `json` file with all the info that the app can use however it sees fit.
 
 `MIRROR` When this is enabled, the device will send `SUCCESS` and then subsequently send the entire framebuffer over serial on each page refresh chunked in 1024 chunks. It sends this on the TRANSFER port. A second `MIRROR` command sent to the device will toggle the mirroring off.
+
+In addition to these command, there are other commands for debugging but those are explained elsewhere and not used for the desktop app, hence they are elided in this discussion.
 
 Future:
 
@@ -80,31 +82,31 @@ The app is responsible for all the same things the cloud is in processing an epu
 
 ## Generic File Transfer Protocol
 
-The `FILE` command initiates a file transfer. It has four arguments: The first argument is `SEND` or `FETCH`. For `SEND`, the second argument is the file type (currently either `JSON` or `EPUB`). For `FETCH`, the second argument is the file name to fetch from the device.
+The `FILE` command initiates a file transfer. It has four arguments: The first argument is `PUT` or `GET`. For `PUT`, the second argument is the file type (currently either `JSON` or `EPUB`). For `GET`, the second argument is the file name to fetch from the device.
 
-For example, on the `COMMAND` port:
-
-```
-TX: FILE SEND JSON 987 a1c2e3
-RX: FILE SEND JSON 987 a1c2e3
-```
-
-This will initiate a file SEND on the `TRANSFER` port after the receiver sends the acknowledgment. Once that transfer is complete and the receiver has verified the checksum, the receiver will send a last acknowledgement:
+For example, on the `COMMAND AND TRANSFER` port:
 
 ```
-RX: FILE SEND [SUCCESS|ERROR]
+TX: FILE PUT JSON 987 a1c2e3
+RX: FILE PUT JSON 987 a1c2e3
 ```
 
-to indicate the file has been successfully received or an error occured and the send must be retried. Similarly, for `FETCH` 
+This will initiate a file `PUT` on the `COMMAND AND TRANSFER` port after the receiver sends the acknowledgment. Once that transfer is complete and the receiver has verified the checksum, the receiver will send a last acknowledgement:
 
 ```
-TX: FILE FETCH /readables.json 987 243
-RX: FILE FETCH /readables.json 987 243
+RX: FILE PUT [SUCCESS|ERROR]
 ```
 
-After this exchange the device will send the file `/readables.json` on the `TRANSFER` port immediately after sending the ack of the command.
+to indicate the file has been successfully received or an error occured and the send must be retried. Similarly, for `GET` 
 
-If the file isn't found, the device will send back `ERROR`. At this point, we won't worry about error codes, but we could easily add that in the future as an arg that is always passed back when an error occurs. The file transfer will then commence on the `TRANSFER` port.
+```
+TX: FILE GET /readables.json 987 243
+RX: FILE GET /readables.json 987 243
+```
+
+After this exchange the device will send the file `/readables.json` on the `COMMAND AND TRANSFER` port immediately after sending the ack of the command.
+
+If the file isn't found, the device will send back `ERROR`. At this point, we won't worry about error codes, but we could easily add that in the future as an arg that is always passed back when an error occurs. The file transfer will then commence on the `COMMAND AND TRANSFER` port.
 
 ```
 RX: [file chunk 1]
@@ -115,7 +117,7 @@ RX: [file chunk 3]
 
 Note that we will always chunk the file and the chunk size will be 1024. Note, we also chunk the stream that comes from the `MIRROR` command similarly. We may add dynamic chunk sizes down the road that the device and app can negotiate via handshake, but that seems unnecessary now.
 
-In our testing, we're getting ~50k/second transfer speed. We'd like to verify that the connection is still solid every ~500ms in case an interruption occurs. So for transfers more than 25k, every 25 chunks, we require an ack on the `COMMAND` port that the connection is still live. The ack looks like this for the `FILE FETCH` command:
+In our testing, we're getting ~50k/second transfer speed. We'd like to verify that the connection is still solid every ~500ms in case an interruption occurs. So for transfers more than 25k, every 25 chunks, we require an ack on the `COMMAND AND TRANSFER` port that the connection is still live. The ack looks like this for the `FILE GET` command:
 
 ```
 TX: [CONTINUE|CANCEL]
@@ -124,19 +126,19 @@ RX: [CONTINUE|CANCEL]
 
 Either side can send a `CANCEL` at this point to stop the transfer. If a transfer is stopped, the both app and device should assume it must be started again from the top level command. If both app and device send `CONTINUE` then the next 25k chunks will be sent. Note that for the last set of chunks (25 or fewer), there will not be an ack -- just the following end of file ack. 
 
-One the file has been recevied, the app will check the received file's checksum against the checksum provided in the handshake. If it's the same, the app will respond on the `COMMAND` port:
+One the file has been recevied, the app will check the received file's checksum against the checksum provided in the handshake. If it's the same, the app will respond on the `COMMAND AND TRANSFER` port:
 
 ```
-TX: FILE FETCH SUCCESS
+TX: FILE GET SUCCESS
 ```
 
 And if it's different:
 
 ```
-TX: FILE FETCH ERROR
+TX: FILE GET ERROR
 ```
 
-For the `FILE SEND` command all of the above is the same with the exception of the handshake for checking in every 25 chunks. We add an extra ack since the receiver should initiate the ack after receiving the 25th chunk:
+For the `FILE PUT` command all of the above is the same with the exception of the handshake for checking in every 25 chunks. We add an extra ack since the receiver should initiate the ack after receiving the 25th chunk:
 
 ```
 RX: [CONTINUE|CANCEL]
@@ -148,7 +150,7 @@ This is to keep continuity from other commands where before the app starts sendi
 
 ## Sending an EPUB
 
-To encapsulate a unit of work for sending multipe files, we also implment the `TRANSFER` command. It takes a single argument indicating the type of transfer (plus any additional arguments required by the type). Both sender and receiver are responsible for knowing the protocols for transferring different types of things like books. Currently, the only implemented `TRANSFER` subcommand is `BOOK`.
+To encapsulate a unit of work for sending multiple files, we also implment the `TRANSFER` command. It takes a single argument indicating the type of transfer (plus any additional arguments required by the type). Both sender and receiver are responsible for knowing the protocols for transferring different types of things like books. Currently, the only implemented `TRANSFER` subcommand is `BOOK`.
 
 ```
 TX: TRANSFER BOOK [UUID]
@@ -158,12 +160,12 @@ RX: TRANSFER BOOK [UUID]
 The UUID argument is optional as it is also found in the `json` for the book entry. Once the receiver has acknowledged the command, the sender can proceed to send the `json` and `epub` for the book using the generic transfer protocol above:
 
 ```
-TX: FILE SEND JSON 987 a1c2e3
-RX: FILE SEND JSON 987 a1c2e3
+TX: FILE PUT JSON 987 a1c2e3
+RX: FILE PUT JSON 987 a1c2e3
 [chunked json file sent on TRANSFER port]
-RX: FILE SEND SUCCESS
-TX: FILE SEND EPUB 432321 f4d3c2
-RX: FILE SEND EPUB 432321 f4d3c2
+RX: FILE PUT SUCCESS
+TX: FILE PUT EPUB 432321 f4d3c2
+RX: FILE PUT EPUB 432321 f4d3c2
 [First 25 chunks of EPUB file sent on TRANSFER port]
 RX: CONTINUE
 TX: CONTINUE
@@ -173,7 +175,7 @@ RX: CONTINUE
 TX: CONTINUE
 RX: CONTINUE
 ...
-RX: FILE SEND SUCCESS
+RX: FILE PUT SUCCESS
 RX: TRANSFER BOOK [SUCCESS|ERROR]
 [device restarts if SUCCESS]
 ```
