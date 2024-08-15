@@ -1,0 +1,7 @@
+__pycache__/
+.myenv
+myenv
+.DS_Store
+build/
+dist/
+epubs/

@@ -1,0 +1,1 @@
+pyinstaller --onefile --windowed --icon=images/sol-mark.png --add-data "images:images" --name="Sol Reader EPUB Uploader" direct-gui-qt.py

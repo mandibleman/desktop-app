@@ -1,0 +1,11 @@
+beautifulsoup4==4.12.3
+bs4==0.0.2
+EbookLib==0.18
+lxml==5.2.2
+pillow==10.4.0
+PyQt6==6.7.1
+PyQt6-Qt6==6.7.2
+PyQt6_sip==13.8.0
+pyserial==3.5
+six==1.16.0
+soupsieve==2.5
