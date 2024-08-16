@@ -1,0 +1,24 @@
+{
+    "files.exclude": {
+        "**/__pycache__": true,
+    },
+    "search.exclude": {
+    },
+    "black-formatter.args": [
+        "--preview",
+        "--line-length=110"
+    ],
+    "[python]": {
+        "editor.formatOnSave": true,
+        "editor.codeActionsOnSave": {
+            "source.sortImports": "explicit",
+            "source.organizeImports": "explicit"
+        },
+    },
+    "isort.args": [
+        "--profile",
+        "black"
+    ],
+    "python.analysis.typeCheckingMode": "off",
+    "python.REPL.enableREPLSmartSend": false,
+}
