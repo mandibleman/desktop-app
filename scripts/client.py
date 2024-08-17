@@ -26,6 +26,11 @@ def main():
     parser_file_put.add_argument("file_type", choices=["EPUB", "JSON"], help="Type of file to put")
     parser_file_put.add_argument("src", help="Local file to copy")
 
+    parser_file_put = subparsers.add_parser("transfer", help="Transfer a book to the glasses")
+    parser_file_put.add_argument("uuid", help="UUID of the book to transfer")
+    parser_file_put.add_argument("json_src", help="json with readable.json data of the book to transfer")
+    parser_file_put.add_argument("epub_src", help="EPUB file of the book to transfer")
+
     parser_screenshot = subparsers.add_parser("screenshot", help="Grab a screenshot from the glasses")
     parser_screenshot.add_argument("dest", help="Local destination directory/filename")
 
@@ -72,6 +77,14 @@ def main():
             if not success:
                 logger.error(f"Failed to put {args.src}")
                 return
+
+    elif args.action == "transfer":
+        with open(args.json_src, "rb") as json_file:
+            with open(args.epub_src, "rb") as epub_file:
+                success = c.transfer_book(args.uuid, json_file, epub_file)
+                if not success:
+                    logger.error(f"Failed to transfer book with UUID {args.uuid}, json {args.json_src} and epub {args.epub_src}")
+                    return
 
     elif args.action == "restart":
         c.restart()

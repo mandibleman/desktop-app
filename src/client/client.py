@@ -374,3 +374,24 @@ class Client(QObject):
         self.commander.write(resp)
 
         return True
+
+    def transfer_book(self, uuid: str, json_file: FileIO, epub_file: FileIO) -> bool:
+        resp = self.commander.write_with_ack(f"TRANSFER BOOK {uuid}", timeout=5)
+        if resp is False:
+            logger.error("Failed to get TRANSFER  ack")
+            return False
+        json_file_put_success = self.file_put("JSON", json_file)
+        if not json_file_put_success:
+            logger.error("Failed to put JSON file")
+            return False
+        epub_file_put_success = self.file_put("EPUB", epub_file)
+        if not epub_file_put_success:
+            logger.error("Failed to put EPUB file")
+            return False
+
+        resp = self.commander.await_response(timeout=15)
+        if resp != "TRANSFER BOOK SUCCESS":
+             logger.error(f"Expected TRANSFER BOOK SUCCESS but got {resp}")
+             return False
+
+        return True
