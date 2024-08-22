@@ -19,6 +19,7 @@ class Commander:
     continue_running = threading.Event()
     async_message_callback: callable = None
     disconnect_callback: callable = None
+    write_lock = threading.Lock()
 
     def __init__(self, async_message_callback: callable = None, disconnect_callback: callable = None):
         """
@@ -102,18 +103,19 @@ class Commander:
         if self.ser is None or not self.ser.is_open:
             logger.warn(f"Serial port not open, can't write {command}")
             return None
-        self._clear_read_buffer()
-        self.is_awaiting_response.set()
-        if pause_after:
-            self.continue_running.clear()
-        self.write(command)
-        resp = self._await_response(timeout=timeout)
-        self.is_awaiting_response.clear()
-        if not resp.lower().startswith(command.split(" ")[0].lower()):
-            logger.warn(f"Unexpected response to command '{command}': '{resp}'")
-            self.continue_running.set()
-            return None
-        return resp[len(command) + 1 :]
+        with self.write_lock:
+            self._clear_read_buffer()
+            self.is_awaiting_response.set()
+            if pause_after:
+                self.continue_running.clear()
+            self.write(command)
+            resp = self._await_response(timeout=timeout)
+            self.is_awaiting_response.clear()
+            if not resp.lower().startswith(command.split(" ")[0].lower()):
+                logger.warn(f"Unexpected response to command '{command}': '{resp}'")
+                self.continue_running.set()
+                return None
+            return resp[len(command) + 1 :]
 
     def write_with_ack(self, command, timeout=0.2, pause_after=False) -> bool:
         resp = self.write_with_response(command, timeout=timeout, pause_after=pause_after)

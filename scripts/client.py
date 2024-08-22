@@ -73,7 +73,7 @@ def main():
 
     elif args.action == "put":
         with open(args.src, "rb") as f:
-            success = c.file_put(args.file_type, f)
+            success = c._file_put(args.file_type, f)
             if not success:
                 logger.error(f"Failed to put {args.src}")
                 return
@@ -83,7 +83,9 @@ def main():
             with open(args.epub_src, "rb") as epub_file:
                 success = c.transfer_book(args.uuid, json_file, epub_file)
                 if not success:
-                    logger.error(f"Failed to transfer book with UUID {args.uuid}, json {args.json_src} and epub {args.epub_src}")
+                    logger.error(
+                        f"Failed to transfer book with UUID {args.uuid}, json {args.json_src} and epub {args.epub_src}"
+                    )
                     return
 
     elif args.action == "restart":

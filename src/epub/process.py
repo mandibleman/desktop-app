@@ -1,18 +1,19 @@
 import argparse
+import json
 import os
 import tempfile
-import re
-from io import BytesIO
-import ebooklib
-from ebooklib import epub
 import uuid
-import json
 from datetime import datetime
+from io import BytesIO
+
+import ebooklib
 from bs4 import BeautifulSoup
-from PIL import Image
+from ebooklib import epub
 from lxml import etree
+from PIL import Image
 
 MAX_EPUB_IMAGE_SIZE = (256, 256)
+
 
 # TableOfContents and Book classes are basically just stubs to store off
 # info as part of reading the epub file and regenerating it for our
@@ -31,6 +32,7 @@ class TableOfContents:
         self.epub_offset = None
         self.end_epub_offset = None
 
+
 class Book:
     def __init__(self, uuid):
         self.uuid = uuid
@@ -39,10 +41,12 @@ class Book:
     def add_toc_item(self, toc_item):
         self.toc_items.append(toc_item)
 
+
 def parse_table_of_contents(book, epub_book):
     """
     Recursively parse the table of contents from the epub and store it in the book object.
     """
+
     def add_toc_item(toc_item, order, sub_href=None):
         href = toc_item.href.split("#", 1)[0]
         book_item = epub_book.get_item_with_href(href)
@@ -57,7 +61,7 @@ def parse_table_of_contents(book, epub_book):
             order=order,
             title=toc_item.title[:255].strip(),
             item_id=book_item.get_id(),
-            in_subsection_href=sub_href
+            in_subsection_href=sub_href,
         )
         book.add_toc_item(toc_entry)
         return toc_entry
@@ -79,6 +83,7 @@ def parse_table_of_contents(book, epub_book):
         return chapter_count
 
     chapter_count = process_section(epub_book.toc, 0)
+
 
 def regenerate_toc(book, epub_book):
     """
@@ -147,6 +152,7 @@ def process_and_sanitize_epub_content(book):
 
     update_cover_and_toc_properties(book)
 
+
 def process_epub_images(book):
     sanitized_book_items = []
     image_renames = {}
@@ -214,9 +220,7 @@ def process_epub_images(book):
                 new_file_name_greyscale = os.path.join(
                     original_path, f"{file_name_without_ext}-greyscale.bmp"
                 )
-                new_file_name_dithered = os.path.join(
-                    original_path, f"{file_name_without_ext}-dithered.bmp"
-                )
+                new_file_name_dithered = os.path.join(original_path, f"{file_name_without_ext}-dithered.bmp")
 
                 # Store new image file paths in dictionary
                 image_renames[item.file_name] = {
@@ -254,6 +258,7 @@ def process_epub_images(book):
                 os.unlink(dithered_temp_path)
 
     return sanitized_book_items, image_renames
+
 
 def sanitize_document(book, image_renames):
     sanitized_book_items = []
@@ -367,6 +372,7 @@ def sanitize_document(book, image_renames):
 
     return sanitized_book_items
 
+
 def update_cover_and_toc_properties(book):
     # Check for cover image and ToC and set properties accordingly
     cover_exists = False
@@ -391,6 +397,7 @@ def update_cover_and_toc_properties(book):
         # Ensure cover is set in metadata to the uid of the cover only once
         book.set_unique_metadata("OPF", "cover", "", {"name": "cover", "content": cover_exists})
 
+
 def replace_ligatures(text):
     ligatures = {
         "ﬁ": "fi",
@@ -408,8 +415,10 @@ def replace_ligatures(text):
 
 def extract_metadata(epub_path):
     book = epub.read_epub(epub_path)
-    title = book.get_metadata('DC', 'title')[0][0] if book.get_metadata('DC', 'title') else "Unknown Title"
-    author = book.get_metadata('DC', 'creator')[0][0] if book.get_metadata('DC', 'creator') else "Unknown Author"
+    title = book.get_metadata("DC", "title")[0][0] if book.get_metadata("DC", "title") else "Unknown Title"
+    author = (
+        book.get_metadata("DC", "creator")[0][0] if book.get_metadata("DC", "creator") else "Unknown Author"
+    )
     return title, author
 
 
@@ -422,11 +431,11 @@ def create_json_from_epub(epub_path, json_path, file_size, file_hash):
     epub_original_uuid = str(uuid.uuid4())
     epub_txt_uuid = str(uuid.uuid4())
     epub_utf8_txt_uuid = str(uuid.uuid4())
-    
+
     now = datetime.now().isoformat()
-    
+
     title, author = extract_metadata(epub_path)
-    
+
     json_data = {
         "uuid": book_uuid,
         "title": title,
@@ -434,13 +443,7 @@ def create_json_from_epub(epub_path, json_path, file_size, file_hash):
         "date_modified": now,
         "date_published": "null",
         "readable_type": "book",
-        "authors": [
-            {
-                "uuid": author_uuid,
-                "name": author,
-                "description": "null"
-            }
-        ],
+        "authors": [{"uuid": author_uuid, "name": author, "description": "null"}],
         "files": [
             {
                 "uuid": epub_uuid,
@@ -448,15 +451,15 @@ def create_json_from_epub(epub_path, json_path, file_size, file_hash):
                 "size": file_size,
                 "filetype": "epub",
                 "sha_hash": file_hash,
-                "readable_type": "book"
+                "readable_type": "book",
             }
         ],
         "toc": [],
         "processed_by": "desktop_app v1.0",
-        "local": True
+        "local": True,
     }
-    
-    with open(json_path, 'w') as json_file:
+
+    with open(json_path, "w") as json_file:
         json.dump(json_data, json_file, indent=4)
 
     return book_uuid
@@ -468,7 +471,7 @@ def main(input_epub, output_epub):
         book = epub.read_epub(input_epub)
     except (KeyError, IndexError, AttributeError, epub.EpubException) as e:
         print(f"Could not read epub {input_epub}: {e}")
-        return 
+        return
 
     parse_table_of_contents(book)
 
@@ -481,6 +484,7 @@ def main(input_epub, output_epub):
     epub.write_epub(output_epub, book)
 
     print(f"Processed EPUB saved to {output_epub}")
+
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Process and sanitize an EPUB file.")

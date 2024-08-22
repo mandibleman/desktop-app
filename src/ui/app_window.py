@@ -1,0 +1,773 @@
+import argparse
+import logging
+import os
+import sys
+from enum import Enum
+from typing import Optional
+
+from PIL import Image
+from PyQt6.QtCore import (
+    QEvent,
+    QObject,
+    QPoint,
+    QPointF,
+    QRectF,
+    QSize,
+    Qt,
+    QThread,
+    QTimer,
+    pyqtSignal,
+    pyqtSlot,
+)
+from PyQt6.QtGui import (
+    QBrush,
+    QColor,
+    QDragEnterEvent,
+    QDropEvent,
+    QFont,
+    QImage,
+    QPainter,
+    QPixmap,
+    QRadialGradient,
+)
+from PyQt6.QtWidgets import (
+    QApplication,
+    QFileDialog,
+    QFrame,
+    QGraphicsScene,
+    QGraphicsView,
+    QHBoxLayout,
+    QLabel,
+    QProgressBar,
+    QPushButton,
+    QStackedWidget,
+    QToolTip,
+    QVBoxLayout,
+    QWidget,
+)
+
+from src.assets import resource_path
+from src.client.client import Client, ClientState
+from src.epub.transfer import process_and_transfer_epub
+
+logger = logging.getLogger(__name__)
+
+
+class AppModel(QObject):
+    updated = pyqtSignal(QObject)
+    file_dropped = pyqtSignal(str)
+
+    def __init__(self, port_override: Optional[str] = None):
+        super().__init__()
+        self.client = Client(port_override=port_override)
+        self.client_thread = QThread()
+        self.client.moveToThread(self.client_thread)
+        self.client_thread.started.connect(self.client.run)
+        self.client_thread.start()
+
+        self.connection_status_model = ConnectionStatusModel(self.client)
+        self.device_info_mirror_model = DeviceInfoMirrorModel(self.client)
+
+        self.debug_mode = False
+
+    def toggle_debug_mode(self):
+        self.debug_mode = not self.debug_mode
+        self.updated.emit(self)
+
+    def restart_device(self):
+        self.client.restart()
+
+
+# Because the DEVICE_INFO and the MIRROR commands share the same
+# output area, we put their models in the same place and emit
+# signals to update the UI based on the command that was run
+class DeviceInfoMirrorModel(QObject):
+    updated = pyqtSignal(QObject)
+
+    client: Client
+    device_info: str = ""
+    mirror_mode: bool = False
+
+    class Widget(Enum):
+        NONE = 0
+        DEVICE_INFO = 1
+        MIRROR = 2
+
+    which_widget: Widget = Widget.NONE
+
+    def __init__(self, client: Client):
+        super().__init__()
+        self.client = client
+
+    def get_device_info(self):
+        returned_device_info = self.client.get_device_info()
+        if returned_device_info is not None:
+            # info is a dictionary with 3 keys: "device", "version", "serial"
+            # set the text to a string that is of the format: key: value\n\key: value\nkey: value
+            info = "\n\n".join([f"{k}: {v}" for k, v in returned_device_info.items()])
+            self.device_info = "\n\n\n\n" + info
+            self.which_widget = DeviceInfoMirrorModel.Widget.DEVICE_INFO
+            self.updated.emit(self)
+        else:
+            logger.error("Failed to get device info")
+
+    # toggle the mirror mode
+    # don't assume that we know what mode the glasses are in
+    # check it and then toggle based on that
+    def toggle_mirror(self):
+        if self.client.get_mirror():
+            self.client.set_mirror(False)
+            self.which_widget = DeviceInfoMirrorModel.Widget.NONE
+            self.updated.emit(self)
+        else:
+            self.client.set_mirror(True)
+            self.which_widget = DeviceInfoMirrorModel.Widget.MIRROR
+            self.updated.emit(self)
+
+
+class ConnectionStatusModel(QObject):
+    updated = pyqtSignal(QObject)
+
+    client: Client = None
+
+    class State(Enum):
+        NOT_AVAILABLE = 0
+        SEARCHING = 1
+        CONNECTED = 2
+
+    usb_status: State = State.NOT_AVAILABLE  # NOT_AVAILABLE: Red, SEARCHING: Yellow, CONNECTED: Green
+    connection_status: State = State.NOT_AVAILABLE  # NOT_AVAILABLE: Red, SEARCHING: Yellow, CONNECTED: Green
+
+    def __init__(self, client: Client):
+        super().__init__()
+        self.client = client
+
+        self.client.update_state.connect(lambda state: self.update_based_on_state(state.state))
+        self.update_based_on_state(self.client.state)
+
+    def update_based_on_state(self, state: ClientState.State):
+
+        if state in [
+            ClientState.State.CONNECTED,
+            ClientState.State.TRANSFERRING_BOOK,
+            ClientState.State.UPDATING_FIRMWARE,
+            ClientState.State.GETTING_FILE,
+        ]:
+            self.connection_status = ConnectionStatusModel.State.CONNECTED
+            self.usb_status = ConnectionStatusModel.State.CONNECTED
+        elif state == ClientState.State.DISCONNECTED:
+            self.connection_status = ConnectionStatusModel.State.NOT_AVAILABLE
+            self.usb_status = ConnectionStatusModel.State.NOT_AVAILABLE
+        elif state == ClientState.State.SEARCHING:
+            self.connection_status = ConnectionStatusModel.State.NOT_AVAILABLE
+            self.usb_status = ConnectionStatusModel.State.SEARCHING
+        elif state == ClientState.State.NOT_FOUND:
+            self.connection_status = ConnectionStatusModel.State.NOT_AVAILABLE
+            self.usb_status = ConnectionStatusModel.State.NOT_AVAILABLE
+        self.updated.emit(self)
+
+
+class ConnectionCirclesWidget(QWidget):
+    def __init__(self, model: ConnectionStatusModel):
+        super().__init__()
+
+        self.model = model
+        self.model.updated.connect(self.update_model)
+
+        self.setMinimumSize(150, 150)
+        self.setMouseTracking(True)  # Enable mouse tracking for hover events
+
+        # Set up QToolTip font
+        tooltip_font = QFont("Beausite Classic", 10)
+        tooltip_font.setWeight(QFont.Weight.Light)
+        QToolTip.setFont(tooltip_font)
+
+    @pyqtSlot(ConnectionStatusModel)
+    def update_model(self, model: ConnectionStatusModel):
+        self.model = model
+        self.update()
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+
+        colors = [Qt.GlobalColor.darkRed, Qt.GlobalColor.darkYellow, Qt.GlobalColor.darkGreen]
+
+        width = self.width()
+        height = self.height()
+        circle_radius = int(min(width, height) * 0.15)  # Adjust this factor as needed
+
+        # Calculate positions for circles
+        left_circle_x = int(width * 0.3)
+        right_circle_x = int(width * 0.7)
+        circle_y = int(height * 0.3)
+
+        self.draw_feathered_circle(
+            painter, left_circle_x, circle_y, circle_radius, colors[self.model.usb_status.value]
+        )
+        self.draw_feathered_circle(
+            painter, right_circle_x, circle_y, circle_radius, colors[self.model.connection_status.value]
+        )
+
+        # Add captions with white text
+        painter.setFont(
+            QFont("Beausite Classic", int(min(width, height) * 0.06))
+        )  # Adjust font size based on widget size
+        painter.setPen(Qt.GlobalColor.white)
+
+        left_text_rect = QRectF(
+            left_circle_x - int(width * 0.5 / 2), int(height * 0.45), int(width * 0.5), int(height * 0.3)
+        )
+        right_text_rect = QRectF(
+            right_circle_x - int(width * 0.5 / 2), int(height * 0.45), int(width * 0.5), int(height * 0.3)
+        )
+
+        painter.drawText(left_text_rect, Qt.AlignmentFlag.AlignCenter, "Sol Reader\nDetected")
+        painter.drawText(right_text_rect, Qt.AlignmentFlag.AlignCenter, "Connection\nStatus")
+
+    def draw_feathered_circle(self, painter, x, y, radius, color):
+        gradient = QRadialGradient(x, y, radius)
+        gradient.setColorAt(0, color)
+        gradient.setColorAt(0.7, color)
+        gradient.setColorAt(1, QColor(color).lighter(200))
+
+        painter.setBrush(gradient)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.drawEllipse(x - radius, y - radius, radius * 2, radius * 2)
+
+    def event(self, event):
+        if event.type() == QEvent.Type.ToolTip:
+            width = self.width()
+            height = self.height()
+            circle_radius = int(min(width, height) * 0.15)
+            left_circle_x = int(width * 0.3)
+            right_circle_x = int(width * 0.7)
+            circle_y = int(height * 0.3)
+
+            left_circle_rect = QRectF(
+                left_circle_x - circle_radius, circle_y - circle_radius, circle_radius * 2, circle_radius * 2
+            )
+            right_circle_rect = QRectF(
+                right_circle_x - circle_radius, circle_y - circle_radius, circle_radius * 2, circle_radius * 2
+            )
+
+            pos = event.pos()
+            point_f = QPointF(pos)  # Convert QPoint to QPointF
+
+            if left_circle_rect.contains(point_f):
+                QToolTip.showText(event.globalPos(), self.get_usb_status_info())
+            elif right_circle_rect.contains(point_f):
+                QToolTip.showText(event.globalPos(), self.get_connection_status_info())
+            else:
+                QToolTip.hideText()
+
+        return super().event(event)
+
+    def get_usb_status_info(self):
+        statuses = ["Not detected", "Detecting", "Detected"]
+        return f"Sol Reader Status: {statuses[self.model.usb_status.value]}"
+
+    def get_connection_status_info(self):
+        statuses = ["Disconnected", "Connecting", "Connected"]
+        return f"Connection Status: {statuses[self.model.connection_status.value]}"
+
+
+class DragDropButton(QPushButton):
+    def __init__(self, file_dropped_signal, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.setAcceptDrops(True)
+        self.file_dropped = file_dropped_signal
+
+    def dragEnterEvent(self, event: QDragEnterEvent):
+        if event.mimeData().hasUrls():
+            event.acceptProposedAction()
+
+    def dropEvent(self, event: QDropEvent):
+        for url in event.mimeData().urls():
+            file_path = url.toLocalFile()
+            if file_path:
+                self.file_dropped.emit(file_path)
+                break  # Process only the first file if multiple files are dropped
+
+    def mousePressEvent(self, event):
+        if self.isEnabled():
+            super().mousePressEvent(event)
+            file_path, _ = QFileDialog.getOpenFileName(self, "Select File", "", "All Files (*)")
+            self.file_dropped.emit(file_path)
+        else:
+            event.ignore()
+
+
+class TitleWidget(QWidget):
+    def __init__(self, text, parent=None):
+        super().__init__(parent)
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(10, 0, 20, 0)  # Increased right padding
+
+        self.label = QLabel(text)
+        self.label.setFont(QFont("Beausite Classic", 14))
+        self.label.setStyleSheet("color: white; background-color: transparent;")
+        layout.addWidget(self.label)
+
+        self.setStyleSheet(
+            """
+            background-color: #222;
+            border-radius: 5px;
+        """
+        )
+
+
+class CustomTitleBar(QWidget):
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setFixedHeight(30)
+
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+
+        # Background container
+        self.background = QWidget()
+        self.background.setStyleSheet(
+            """
+            background-color: #222;
+            border-radius: 5px;
+            padding-right: 0px;  /* Add extra space to the right */
+            padding-left: 10px;
+        """
+        )
+
+        # Title label
+        self.title = TitleWidget("Sol Book Uploader")
+
+        # Layout for background container
+        bg_layout = QHBoxLayout(self.background)
+        bg_layout.setContentsMargins(0, 0, 0, 0)
+        bg_layout.addWidget(self.title)
+
+        layout.addWidget(self.background)
+
+        # Add stretch to push close button to the right
+        layout.addStretch()
+
+        # Close button
+        self.close_button = QPushButton("X")
+        self.close_button.setFixedSize(30, 30)
+        self.close_button.setStyleSheet(
+            """
+            QPushButton {
+                background-color: #222;
+                color: white;
+                border-radius: 5px;
+                font-weight: bold;
+            }
+            QPushButton:hover {
+                background-color: #FF0000;
+            }
+        """
+        )
+
+        self.close_button.clicked.connect(self.close_window)
+        layout.addWidget(self.close_button)
+        self.setLayout(layout)
+
+    def close_window(self):
+        self.window().close()
+
+    def sizeHint(self):
+        return QSize(300, 30)  # Suggest a default width for the entire title bar
+
+    def mousePressEvent(self, event):
+        self.oldPos = event.globalPosition().toPoint()
+
+    def mouseMoveEvent(self, event):
+        delta = QPoint(event.globalPosition().toPoint() - self.oldPos)
+        self.window().move(self.window().pos() + delta)
+        self.oldPos = event.globalPosition().toPoint()
+
+
+class ClickableLogoLabel(QLabel):
+    def __init__(self, toggle_debug: callable, parent=None):
+        super().__init__(parent)
+        self.click_count = 0
+        self.last_click_time = 0
+        self.click_timer = QTimer(self)
+
+        def reset_click_count():
+            self.click_count = 0
+
+        self.click_timer.timeout.connect(reset_click_count)
+        self.click_timer.setSingleShot(True)
+
+        self.toggle_debug = toggle_debug
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton:
+            current_time = event.timestamp()
+            if current_time - self.last_click_time <= 3000:  # 3 seconds
+                self.click_count += 1
+                if self.click_count == 4:
+                    self.click_count = 0
+                    self.toggle_debug()
+            else:
+                self.click_count = 1
+
+            self.last_click_time = current_time
+            self.click_timer.start(3000)  # Reset after 3 seconds of inactivity
+
+        super().mousePressEvent(event)
+
+
+class MirrorLabelWidget(QLabel):
+    def __init__(self, device_info_mirror_model: DeviceInfoMirrorModel):
+        super().__init__()
+        self.setFixedSize(256, 256)
+        self.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.model = device_info_mirror_model
+        self.model.client.update_mirror_bytes.connect(self.update_mirror)
+
+    def update_mirror(self, data):
+        image = Image.frombytes("1", (256, 256), data)
+        off_white = (230, 230, 230)
+        off_black = (40, 40, 40)
+        image_rgb = Image.new("RGB", image.size, off_white)
+        pixels = image.load()
+        pixels_rgb = image_rgb.load()
+        for y in range(image.size[1]):
+            for x in range(image.size[0]):
+                if pixels[x, y] == 0:
+                    pixels_rgb[x, y] = off_black
+        image_data = image_rgb.tobytes()
+        qimage = QImage(image_data, image_rgb.width, image_rgb.height, QImage.Format.Format_RGB888)
+        pixmap = QPixmap.fromImage(qimage)
+        self.setPixmap(pixmap)
+        self.update()
+        # self.updated.emit()
+
+
+class DeviceInfoLabelWidget(QLabel):
+    def __init__(self, device_info_mirror_model: DeviceInfoMirrorModel):
+        super().__init__()
+        self.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.setStyleSheet("color: white; background-color: transparent;")
+        self.model = device_info_mirror_model
+        self.model.updated.connect(self.update_model)
+
+    def update_model(self, model: DeviceInfoMirrorModel):
+        logger.debug(f"Updating device info: {model.device_info}")
+        self.setText(model.device_info)
+
+
+class ThreadWorker(QObject):
+    def __init__(self, thread: QThread, thing_to_do: callable):
+        super().__init__()
+        self.thread = thread
+        self.thing_to_do = thing_to_do
+
+    def run(self):
+        self.thing_to_do()
+        self.thread.quit()
+
+
+class MainWindow(QWidget):
+    def __init__(self, app_model: AppModel):
+        super().__init__()
+        self.app_model = app_model
+        self.default_width = 300
+        self.default_height = 400
+        self.debug_buttons_height = 120
+        self.debug_mirror_height = 350
+
+        self.app_model.updated.connect(self.reload)
+
+        # Set fixed sizes for both states
+        self.size_without_debug = QSize(self.default_width, self.default_height)
+        self.size_with_debug = QSize(self.default_width, self.default_height + self.debug_buttons_height)
+        self.size_with_debug_and_mirror = QSize(
+            self.default_width, self.default_height + self.debug_buttons_height + self.debug_mirror_height
+        )
+
+        # Set initial size and make window non-resizable
+        self.setFixedSize(self.size_without_debug)
+        self.setWindowFlags(self.windowFlags() | Qt.WindowType.MSWindowsFixedSizeDialogHint)
+
+        self.init_ui()
+
+    def reload(self):
+        # Unhide the debug buttons if debug mode is enabled
+        self.restart_button.setHidden(not self.app_model.debug_mode)
+        self.get_device_info_button.setHidden(not self.app_model.debug_mode)
+        self.mirror_button.setHidden(not self.app_model.debug_mode)
+        if self.app_model.debug_mode:
+            if not self.stacked_widget.isHidden():
+                self.setFixedSize(self.size_with_debug_and_mirror)
+            else:
+                self.setFixedSize(self.size_with_debug)
+        else:
+            self.setFixedSize(self.size_without_debug)
+
+        self.update()
+
+    def device_info_mirror_model_changed(self, model: DeviceInfoMirrorModel):
+        if model.which_widget == DeviceInfoMirrorModel.Widget.MIRROR:
+            self.stacked_widget.setHidden(False)
+            self.stacked_widget.setCurrentIndex(1)
+        elif model.which_widget == DeviceInfoMirrorModel.Widget.DEVICE_INFO:
+            self.stacked_widget.setHidden(False)
+            self.stacked_widget.setCurrentIndex(0)
+        else:
+            self.stacked_widget.setHidden(True)
+        self.reload()
+
+    def init_ui(self):
+        self.setWindowFlags(Qt.WindowType.FramelessWindowHint)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+
+        # Create the custom frame
+        frame = QFrame(self)
+        frame.setStyleSheet("background-color: #222; border-radius: 10px;")
+        self.frame_layout = QVBoxLayout(frame)
+        self.frame_layout.setContentsMargins(0, 0, 0, 0)
+
+        self.frame_layout.setSpacing(0)  # Eliminate spacing
+
+        # Add custom title bar
+        title_bar = CustomTitleBar(self)
+        self.frame_layout.addWidget(title_bar)
+
+        # Create a QGraphicsView with a QGraphicsScene for background texture
+        view = QGraphicsView()
+        # This has an issue where when the window is resized, the background texture moves around
+        # On Mac, if you set this width and height to be the max width and height of the window, it works fine
+        # But on PC, if you do this, you get scrolling bars on the left and bottom when the window is smallest.
+        # There's got to be a better way to do this.
+        # Of course, we could bail on this textured background altogether. But I think it looks nice.
+        view.setGeometry(
+            0, 0, self.default_width - 50, self.default_height - 50
+        )  # + self.debug_buttons_height + self.debug_mirror_height)
+        scene = QGraphicsScene(self)
+        scene.setSceneRect(
+            QRectF(0, 0, self.default_width - 50, self.default_height - 50)
+        )  # + self.debug_buttons_height + self.debug_mirror_height))
+
+        # Set the wood texture as background using QGraphicsScene
+        texture_path = resource_path(os.path.join("images", "stone_texture.jpeg"))
+        pixmap = QPixmap(texture_path)
+        brush = QBrush(pixmap)
+        scene.setBackgroundBrush(brush)
+        view.setScene(scene)
+
+        self.main_layout = QVBoxLayout()
+        self.main_layout.addWidget(view)
+        self.main_layout.setContentsMargins(0, 0, 0, 0)
+        self.main_layout.setSpacing(0)  # Eliminate spacing
+        self.frame_layout.addLayout(self.main_layout)
+
+        self.setWindowTitle("Sol Book Uploader")
+
+        self.layout = QVBoxLayout(view)
+
+        self.layout.setContentsMargins(20, 20, 20, 20)
+        self.layout.setSpacing(20)
+
+        self.logo_label = ClickableLogoLabel(self.app_model.toggle_debug_mode)
+
+        image_path = resource_path(os.path.join("images", "sol-logo.png"))
+        pixmap = QPixmap(image_path)
+
+        if pixmap.isNull():
+            print("Failed to load image")
+        else:
+            self.logo_label.setPixmap(
+                pixmap.scaled(
+                    100, 100, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation
+                )
+            )
+
+        self.logo_label.setAlignment(Qt.AlignmentFlag.AlignHCenter)
+
+        self.file_button = DragDropButton(self.app_model.file_dropped, "Select File\nor Drag and Drop")
+
+        # Set the style sheet
+        self.file_button.setStyleSheet(
+            """
+            QPushButton {
+                color: white;  /* Normal text color */
+            }
+            QPushButton:disabled {
+                color: grey;  /* Disabled text color */
+            }
+        """
+        )
+
+        self.file_button.clicked.connect(self.select_file)
+        self.app_model.file_dropped.connect(self.select_file)
+        self.file_button.setFixedHeight(75)  # Set the height to 75 pixels
+        # Disable the button initially
+        # It's only enabled after the USB connection is established
+        self.file_button.setEnabled(False)
+
+        def update_button_state():
+            # Enable the button only when USB is connected (status == 2)
+            self.file_button.setEnabled(
+                self.app_model.connection_status_model.connection_status
+                == ConnectionStatusModel.State.CONNECTED
+            )
+
+        self.app_model.connection_status_model.updated.connect(update_button_state)
+
+        self.progress_bar = QProgressBar(self)
+        self.progress_bar.setOrientation(Qt.Orientation.Horizontal)
+        self.progress_bar.setMinimum(0)
+        self.progress_bar.setMaximum(100)
+        self.progress_bar.setAlignment(Qt.AlignmentFlag.AlignHCenter)
+
+        self.app_model.client.update_state.connect(self.update_progress)
+
+        self.restart_button = QPushButton("Restart Sol Reader")
+        self.restart_button.clicked.connect(self.app_model.restart_device)
+        self.restart_button.setHidden(not self.app_model.debug_mode)
+
+        self.get_device_info_button = QPushButton("Device Info")
+        self.get_device_info_button.clicked.connect(self.app_model.device_info_mirror_model.get_device_info)
+        self.get_device_info_button.setHidden(not self.app_model.debug_mode)
+
+        self.mirror_button = QPushButton("Mirror")
+        self.mirror_button.clicked.connect(self.app_model.device_info_mirror_model.toggle_mirror)
+        self.mirror_button.setHidden(not self.app_model.debug_mode)
+
+        # Create the stacked widget
+        self.stacked_widget = QStackedWidget()
+        self.mirror_label = MirrorLabelWidget(self.app_model.device_info_mirror_model)
+        self.mirror_label.setAlignment(Qt.AlignmentFlag.AlignHCenter)
+        self.app_model.device_info_mirror_model.updated.connect(self.device_info_mirror_model_changed)
+
+        self.device_info_entry = DeviceInfoLabelWidget(self.app_model.device_info_mirror_model)
+        self.device_info_entry.setAlignment(Qt.AlignmentFlag.AlignHCenter)
+
+        # Add the widgets to the stacked widget
+        self.stacked_widget.addWidget(self.device_info_entry)
+        self.stacked_widget.addWidget(self.mirror_label)
+        self.stacked_widget.setHidden(True)
+
+        self.layout.addWidget(self.logo_label)
+        self.layout.addWidget(self.file_button)
+        self.layout.addWidget(self.progress_bar)
+        self.circle_widget = ConnectionCirclesWidget(model=self.app_model.connection_status_model)
+
+        self.layout.addWidget(self.circle_widget)
+
+        self.layout.addWidget(self.restart_button)
+        self.layout.addWidget(self.get_device_info_button)
+        self.layout.addWidget(self.mirror_button)
+        self.layout.addWidget(self.stacked_widget)
+        self.setLayout(self.frame_layout)
+
+        # Set the stylesheet for dark theme
+        self.setStyleSheet(
+            """
+                           /*
+            QWidget {
+                background-color: #2c2c2c;
+                color: #ffffff;
+                font-family: Arial;
+                font-size: 14px;
+            }*/
+            /*QLabel {
+                background-color: #3b3b3b;
+                padding: 8px;
+                border-radius: 4px;
+            }*/
+            QLineEdit {
+                background-color: #3b3b3b;
+                padding: 8px;
+                border: 1px solid #5a5a5a;
+                border-radius: 4px;
+                color: #ffffff;
+            }
+            QPushButton {
+                background-color: #444444;
+                padding: 10px;
+                border: none;
+                border-radius: 10px;
+                font-family: Beausite Classic;
+                color: #ffffff;
+            }
+            QPushButton:hover {
+                background-color: #555555;
+            }
+        """
+        )
+
+        self.layout.update()
+        self.setFocus()
+        # needed because this determines from the model the size of the window
+        self.reload()
+
+    def handle_file(self, file_path):
+        file_name = os.path.basename(file_path)
+        self.file_button.setText(f"Uploading File\n{file_name}")
+        # Set the filename as the button's description (appears below the main text)
+        self.file_button.setStyleSheet("QPushButton { text-align: center; }")
+
+        def run_transfer():
+            message = process_and_transfer_epub(file_path, self.app_model.client)
+            self.show_message(message)
+
+        self.transfer_thread = QThread()
+        self.worker = ThreadWorker(self.transfer_thread, run_transfer)
+        self.worker.moveToThread(self.transfer_thread)
+        self.transfer_thread.started.connect(self.worker.run)
+        self.transfer_thread.start()
+
+    def select_file(self, file_path=None):
+        if file_path is None:
+            # Existing file dialog code
+            file_path, _ = QFileDialog.getOpenFileName(self, "Select File", "", "All Files (*)")
+
+        if file_path:
+            self.handle_file(file_path)
+
+    def update_progress(self, state: ClientState):
+        if state.state == ClientState.State.TRANSFERRING_BOOK:
+            self.progress_bar.setValue(state.progress)
+
+    def show_message(self, message):
+        self.file_button.setText(message + "\n\nSelect Another File")
+        self.progress_bar.setValue(0)
+
+
+if __name__ == "__main__":
+    log_levels = ["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]
+
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--debug", action="store_true", help="Enable debug mode")
+    parser.add_argument("--port", type=str, help="Override serial port to connect to")
+    parser.add_argument("--log-level", choices=log_levels, default="WARNING", help="Set the log level")
+    args = parser.parse_args()
+
+    logging.basicConfig(
+        level=getattr(logging, args.log_level), format="%(asctime)s - %(levelname)s - %(message)s"
+    )
+
+    app_model = AppModel(port_override=args.port)
+    if args.debug:
+        app_model.debug_mode = True
+
+    app = QApplication(sys.argv)
+
+    # Set the global style sheet for the application
+    app.setStyleSheet(
+        """
+        QToolTip {
+            background-color: #2D2D2D;
+            color: white;
+            border: 1px solid #767676;
+            padding: 2px;
+            border-radius:6px;
+        }
+    """
+    )
+
+    main_win = MainWindow(app_model=app_model)
+    main_win.show()
+    sys.exit(app.exec())
