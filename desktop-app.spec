@@ -60,7 +60,7 @@ a = Analysis(
 pyz = PYZ(a.pure)
 
 if platform.system() == "Linux" or platform.system() == "Windows":
-    # Use the --onefile defaults to distrubte as one large executable file
+    # Use the --onefile defaults to distribute as one large executable file
     exe = EXE(
         pyz,
         a.scripts,
@@ -74,8 +74,7 @@ if platform.system() == "Linux" or platform.system() == "Windows":
         upx=True,
         upx_exclude=[],
         runtime_tmpdir=None,
-        # The tester-gui Windows app is currently crashing without this.. Not sure why.
-        console=True,
+        console=False,
         disable_windowed_traceback=False,
         argv_emulation=False,
         target_arch=None,
