@@ -1,0 +1,66 @@
+name: Build Nuitka
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+    tags:
+      - "release/v*"
+
+jobs:
+  build-macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: 3.12
+          cache: pip
+
+      - name: Set outputs
+        id: vars
+        run: |
+          echo "app_prefix=Sol Reader EPUB Uploader ($(git rev-parse --short HEAD))" >> $GITHUB_OUTPUT
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt -r requirements_macos.txt -r requirements_tools.txt
+          pip install Nuitka==2.4.7
+          pip install imageio==2.35.1
+
+      - name: Build with Nuitka
+        run: |
+          nuitka \
+          --output-dir=dist \
+          --product-name="Sol Reader EPUB Uploader" \
+          --macos-app-name="Sol Reader EPUB Uploader" \
+          --output-filename="Sol Reader EPUB Uploader" \
+          --macos-create-app-bundle \
+          --enable-plugin=pyside6 \
+          --macos-app-icon=assets/icons/sol-mark-bordered.png \
+          --include-data-dir=assets/images=assets/images \
+          src/ui/app_window.py
+
+      - name: Log the app bundle size
+        run: |
+          du -sh "dist/Sol Reader EPUB Uploader.app"
+
+      - name: Rename the tester executable
+        run: |
+          cd dist
+          mv "Sol Reader EPUB Uploader.app" "${{ steps.vars.outputs.app_prefix }}.app"
+
+      - name: Zip the .app
+        run: |
+          cd dist
+          zip --symlinks -r "${{ steps.vars.outputs.app_prefix }}.zip" "${{ steps.vars.outputs.app_prefix }}.app"
+
+      - name: Upload Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: "${{ steps.vars.outputs.app_prefix }}"
+          path: "dist/${{ steps.vars.outputs.app_prefix }}.zip"
