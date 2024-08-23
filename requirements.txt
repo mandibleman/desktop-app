@@ -11,3 +11,4 @@ pyserial==3.5
 six==1.16.0
 soupsieve==2.5
 requests==2.32.3
+pyinstaller==6.10.0
