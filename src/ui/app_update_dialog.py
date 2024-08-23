@@ -8,7 +8,7 @@ from PyQt6.QtCore import QObject, Qt, QThread, pyqtSignal
 from PyQt6.QtWidgets import QDialog, QLabel, QProgressBar, QPushButton, QVBoxLayout
 
 from src.app_restart import switch_to_new_executable
-from src.version import git_release
+from src.version import APP_VERSION, compare_versions
 
 logger = logging.getLogger(__name__)
 
@@ -34,28 +34,30 @@ class UpdateCheckWorker(QObject):
             response.raise_for_status()
             if response.status_code == 200:
                 latest_version_info = response.json()
-                logger.info(f"Latest version info: {latest_version_info}")
-                latest_version = int(
-                    latest_version_info[f"latest_desktop_{self.desktop_app_device}"]["version"]
-                )
+                logger.debug(f"Latest version info: {latest_version_info}")
+                latest_version = latest_version_info[f"latest_desktop_{self.desktop_app_device}"]["version"]
+                logger.info(f"Latest version: {latest_version}")
                 desktop_app_url = latest_version_info[f"latest_desktop_{self.desktop_app_device}"]["url"]
 
                 local_version = self.get_local_version()
-                logger.debug(f"Current version is {local_version}")
-                if latest_version > local_version:
+                logger.info(f"Current version is {local_version}")
+                if compare_versions(local_version, latest_version) > 0:
+                    logger.info(f"Update available: {latest_version}")
                     self.updateAvailable.emit(str(latest_version), desktop_app_url)
                 else:
+                    logger.info("No updates available.")
                     self.noUpdate.emit()
         except Exception as e:
             logger.error(f"Error checking for updates: {e}")
             self.noUpdate.emit()
 
-    def get_local_version(self) -> int:
-        version_str = git_release()
-        version_match = re.search(r"release/v(\d+)", version_str)
+    def get_local_version(self) -> str:
+        version_str = APP_VERSION
+        version_match = re.search(r"(\d+)\.(\d+)\.?(\d+)?", version_str)
+        logger.info(f"Version string: {version_str} Version match: {version_match}")
         if version_match:
-            return int(version_match.group(1))
-        return 0
+            return f"{version_match.group(1)}.{version_match.group(2)}.{version_match.group(3) or '0'}"
+        return "0.0.0"
 
 
 class DownloadWorker(QObject):
@@ -106,7 +108,7 @@ class DownloadWorker(QObject):
 
 
 class AppUpdateModel(QObject):
-    updateAvailable = pyqtSignal(str, str, str)
+    updateAvailable = pyqtSignal(str, str)
     downloadProgress = pyqtSignal(int)
     downloadComplete = pyqtSignal(str)
     latest_version = 0
