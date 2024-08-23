@@ -8,10 +8,11 @@ import zipfile
 from pathlib import Path
 from typing import Callable
 
-import esptool
-
 from lib.espidf.nvs_partition_generator import nvs_partition_gen
+
+# from esptool import _main as esptool_main
 from src.assets import resource_path
+from src.assets import resource_path as esptool_main
 from src.client import pycli_runner
 
 logger = logging.getLogger(__name__)
@@ -99,7 +100,7 @@ def esptool_flash_firmware(
 
     def run_esptool():
         sys.argv = command
-        esptool._main()
+        esptool_main()
 
     process = pycli_runner.run_cli(run_esptool)
 
@@ -140,7 +141,7 @@ def esptool_read_flash(port: str, address: str, size: str) -> bytes:
 
         def run_esptool():
             sys.argv = command
-            esptool._main()
+            esptool_main()
 
         logger.info(f"Running esptool.py with args: {' '.join(command)}")
         process = pycli_runner.run_cli(run_esptool)
@@ -189,7 +190,7 @@ def esptool_verify(port: str, script_filename) -> bool:
 
     def run_esptool():
         sys.argv = command
-        esptool._main()
+        esptool_main()
 
     logger.info(f"Running esptool.py with args: {' '.join(command)}")
     process = pycli_runner.run_cli(run_esptool)
@@ -250,7 +251,7 @@ def esptool_erase_region(port: str, start: str, size: str, after: str = None) ->
 
     def run_esptool():
         sys.argv = command
-        esptool._main()
+        esptool_main()
 
     process = pycli_runner.run_cli(run_esptool)
 
@@ -362,7 +363,7 @@ def write_nvs(port, btmac, ict_ssid, ict_pw, cloudtoken) -> bool:
         # Write to DUT
         def run_esptool():
             sys.argv = args
-            esptool._main()
+            esptool_main()
 
         logger.info(f"Running esptool.py with args: {' '.join(args)}")
         process = pycli_runner.run_cli(run_esptool)
