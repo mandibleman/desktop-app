@@ -47,9 +47,11 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from src.app_restart import is_python_executable
 from src.assets import resource_path
 from src.client.client import Client, ClientState
 from src.epub.transfer import process_and_transfer_epub
+from src.ui.app_update_dialog import AppUpdateDialog, AppUpdateModel
 
 logger = logging.getLogger(__name__)
 
@@ -313,8 +315,6 @@ class TitleWidget(QWidget):
         self.setStyleSheet(
             """
             background-color: #222;
-            border-radius-top-left: 5px;
-            border-radius-top-right: 5px;
         """
         )
 
@@ -497,6 +497,16 @@ class MainWindow(QWidget):
         self.setWindowFlags(self.windowFlags() | Qt.WindowType.MSWindowsFixedSizeDialogHint)
 
         self.init_ui()
+
+        self.app_update_model = AppUpdateModel()
+        self.app_update_model.start_check_for_updates()
+        self.app_update_model.updateAvailable.connect(self.on_update_available)
+
+    def on_update_available(self, latest_version, desktop_app_url):
+        logger.debug(f"Update available: {latest_version} Desktop App: {desktop_app_url}")
+        if not is_python_executable():
+            self.app_update_dialog = AppUpdateDialog(self.app_update_model)
+            self.app_update_dialog.show()
 
     def reload(self):
         # Unhide the debug buttons if debug mode is enabled
@@ -738,7 +748,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--debug", action="store_true", help="Enable debug mode")
     parser.add_argument("--port", type=str, help="Override serial port to connect to")
-    parser.add_argument("--log-level", choices=log_levels, default="WARNING", help="Set the log level")
+    parser.add_argument("--log-level", choices=log_levels, default="INFO", help="Set the log level")
     args = parser.parse_args()
 
     logging.basicConfig(
