@@ -168,7 +168,6 @@ class ConnectionStatusModel(QObject):
         self.update_based_on_state(self.client.state)
 
     def update_based_on_state(self, state: ClientState.State):
-
         if state in [
             ClientState.State.CONNECTED,
             ClientState.State.TRANSFERRING_BOOK,
