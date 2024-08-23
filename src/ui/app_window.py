@@ -334,8 +334,6 @@ class TitleWidget(QWidget):
         self.setStyleSheet(
             """
             background-color: #222;
-            border-radius-top-left: 5px;
-            border-radius-top-right: 5px;
         """
         )
 
