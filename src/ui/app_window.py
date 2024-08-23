@@ -503,7 +503,7 @@ class MainWindow(QWidget):
         self.app_update_model.updateAvailable.connect(self.on_update_available)
 
     def on_update_available(self, latest_version, desktop_app_url):
-        logger.debug(f"Update available: {latest_version} Desktop App: {desktop_app_url}")
+        logger.info(f"Update available: {latest_version} Desktop App: {desktop_app_url}")
         if not is_python_executable():
             self.app_update_dialog = AppUpdateDialog(self.app_update_model)
             self.app_update_dialog.show()

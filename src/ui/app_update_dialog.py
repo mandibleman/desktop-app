@@ -25,12 +25,7 @@ class UpdateCheckWorker(QObject):
 
     def run(self):
         try:
-            response = requests.get(
-                "https://api.sindarin.com/firmware/desktop/",
-                headers={
-                    "Authorization": "Tolkien d45d44df0b45f720bc2351c623a8470094c5be17099601274d343f305fc09e77"
-                },
-            )
+            response = requests.get("https://api.sindarin.com/firmware/desktop/")
             response.raise_for_status()
             if response.status_code == 200:
                 latest_version_info = response.json()
@@ -137,7 +132,7 @@ class AppUpdateModel(QObject):
         self.update_check_thread.start()
 
     def on_update_available(self, latest_version, desktop_app_url):
-        logger.debug(f"Update available: {latest_version} Desktop App: {desktop_app_url}")
+        logger.info(f"Update available: {latest_version} Desktop App: {desktop_app_url}")
         self.latest_version = latest_version
         self.desktop_app_url = desktop_app_url
         self.updateAvailable.emit(latest_version, desktop_app_url)
@@ -146,16 +141,17 @@ class AppUpdateModel(QObject):
 
     def on_no_update(self):
         # Handle no update available scenario
-        logger.debug("No updates available.")
+        logger.info("No updates available.")
 
         self.update_check_thread.quit()
 
-    def get_local_version(self):
-        version_str = git_release()
-        version_match = re.search(r"release/v(\d+)-", version_str)
+    def get_local_version(self) -> str:
+        version_str = APP_VERSION
+        version_match = re.search(r"(\d+)\.(\d+)\.?(\d+)?", version_str)
+        logger.info(f"Version string: {version_str} Version match: {version_match}")
         if version_match:
-            return int(version_match.group(1))
-        return 0
+            return f"{version_match.group(1)}.{version_match.group(2)}.{version_match.group(3) or '0'}"
+        return "0.0.0"
 
     def download_update(self):
         if self.download_thread is not None:
@@ -193,7 +189,7 @@ class AppUpdateDialog(QDialog):
         self.label = QLabel(self.tr("New version is available: ") + str(app_update_model.latest_version))
         self.layout().addWidget(self.label)
 
-        self.version_label = QLabel(self.tr("Currently installed version: ") + git_release())
+        self.version_label = QLabel(self.tr("Currently installed version: ") + APP_VERSION)
         self.layout().addWidget(self.version_label)
 
         self.progress_bar = QProgressBar()
