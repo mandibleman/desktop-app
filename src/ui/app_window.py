@@ -6,7 +6,7 @@ from enum import Enum
 from typing import Optional
 
 from PIL import Image
-from PyQt6.QtCore import (
+from PySide6.QtCore import (
     QEvent,
     QObject,
     QPoint,
@@ -16,10 +16,10 @@ from PyQt6.QtCore import (
     Qt,
     QThread,
     QTimer,
-    pyqtSignal,
-    pyqtSlot,
+    Signal,
+    Slot,
 )
-from PyQt6.QtGui import (
+from PySide6.QtGui import (
     QBrush,
     QColor,
     QDragEnterEvent,
@@ -31,7 +31,7 @@ from PyQt6.QtGui import (
     QPixmap,
     QRadialGradient,
 )
-from PyQt6.QtWidgets import (
+from PySide6.QtWidgets import (
     QApplication,
     QFileDialog,
     QFrame,
@@ -57,8 +57,8 @@ logger = logging.getLogger(__name__)
 
 
 class AppModel(QObject):
-    updated = pyqtSignal(QObject)
-    file_dropped = pyqtSignal(str)
+    updated = Signal(QObject)
+    file_dropped = Signal(str)
 
     def __init__(self, port_override: Optional[str] = None):
         super().__init__()
@@ -80,12 +80,33 @@ class AppModel(QObject):
     def restart_device(self):
         self.client.restart()
 
+    def shutdown(self):
+        logger.info("Shutting down")
+        self.client.stop(shutdown=True)
+        self.client_thread.wait()
+        if hasattr(self, "transfer_thread") and self.transfer_thread is not None:
+            self.transfer_thread.quit()
+
+    def transfer_file(self, file_path: str, show_message: callable):
+        self.transfer_thread = QThread()
+
+        def run_transfer():
+            message = process_and_transfer_epub(file_path, self.client)
+            show_message(message)
+            self.transfer_thread = None
+            self.worker = None
+
+        self.worker = ThreadWorker(self.transfer_thread, run_transfer)
+        self.worker.moveToThread(self.transfer_thread)
+        self.transfer_thread.started.connect(self.worker.run)
+        self.transfer_thread.start()
+
 
 # Because the DEVICE_INFO and the MIRROR commands share the same
 # output area, we put their models in the same place and emit
 # signals to update the UI based on the command that was run
 class DeviceInfoMirrorModel(QObject):
-    updated = pyqtSignal(QObject)
+    updated = Signal(QObject)
 
     client: Client
     device_info: str = ""
@@ -129,7 +150,7 @@ class DeviceInfoMirrorModel(QObject):
 
 
 class ConnectionStatusModel(QObject):
-    updated = pyqtSignal(QObject)
+    updated = Signal(QObject)
 
     client: Client = None
 
@@ -185,7 +206,7 @@ class ConnectionCirclesWidget(QWidget):
         tooltip_font.setWeight(QFont.Weight.Light)
         QToolTip.setFont(tooltip_font)
 
-    @pyqtSlot(ConnectionStatusModel)
+    @Slot(ConnectionStatusModel)
     def update_model(self, model: ConnectionStatusModel):
         self.model = model
         self.update()
@@ -315,6 +336,8 @@ class TitleWidget(QWidget):
         self.setStyleSheet(
             """
             background-color: #222;
+            border-radius-top-left: 5px;
+            border-radius-top-right: 5px;
         """
         )
 
@@ -714,16 +737,7 @@ class MainWindow(QWidget):
         self.file_button.setText(f"Uploading File\n{file_name}")
         # Set the filename as the button's description (appears below the main text)
         self.file_button.setStyleSheet("QPushButton { text-align: center; }")
-
-        def run_transfer():
-            message = process_and_transfer_epub(file_path, self.app_model.client)
-            self.show_message(message)
-
-        self.transfer_thread = QThread()
-        self.worker = ThreadWorker(self.transfer_thread, run_transfer)
-        self.worker.moveToThread(self.transfer_thread)
-        self.transfer_thread.started.connect(self.worker.run)
-        self.transfer_thread.start()
+        self.app_model.transfer_file(file_path, self.show_message)
 
     def select_file(self, file_path=None):
         if file_path is None:
@@ -740,6 +754,9 @@ class MainWindow(QWidget):
     def show_message(self, message):
         self.file_button.setText(message + "\n\nSelect Another File")
         self.progress_bar.setValue(0)
+
+    def closeEvent(self, event):
+        self.app_model.shutdown()
 
 
 if __name__ == "__main__":

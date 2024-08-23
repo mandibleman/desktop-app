@@ -9,7 +9,7 @@ from io import FileIO
 from typing import Optional
 
 import serial
-from PyQt6.QtCore import QObject, pyqtSignal, pyqtSlot
+from PySide6.QtCore import QObject, Signal, Slot
 
 from src.assets import resource_path
 from src.client import firmware
@@ -40,8 +40,8 @@ class ClientState:
 
 class Client(QObject):
     state = ClientState.State.DISCONNECTED
-    update_state = pyqtSignal(ClientState)
-    update_mirror_bytes = pyqtSignal(bytes)
+    update_state = Signal(ClientState)
+    update_mirror_bytes = Signal(bytes)
 
     ser: serial.Serial = None
     baudrate: int = 115200
@@ -95,7 +95,7 @@ class Client(QObject):
         else:
             self._set_state(ClientState.State.NOT_FOUND)
 
-    @pyqtSlot()
+    @Slot()
     def run(self):
         self.running.set()
         self.start()
@@ -105,6 +105,9 @@ class Client(QObject):
                 # Wait for up to 10s or until there's a state change
                 if self.state.connected():
                     self.condition.wait(timeout=10)
+
+                if not self.running.is_set():
+                    break
 
                 if self.state == ClientState.State.CONNECTED:
                     # Ping periodically every 10s but only if mirroring is not enabled
@@ -117,6 +120,8 @@ class Client(QObject):
                     self.start()
 
         logger.debug("Exiting Client thread")
+        # Kill the thread
+        self.thread().exit()
 
     def stop(self, shutdown=False):
         self.commander.stop()
@@ -132,7 +137,7 @@ class Client(QObject):
         else:
             return False
 
-    @pyqtSlot()
+    @Slot()
     def update_firmware(self) -> bool:
         logger.info("Updating Firmware")
         self._set_state(ClientState.State.UPDATING_FIRMWARE)
@@ -165,7 +170,7 @@ class Client(QObject):
             check_version=True,
         )
 
-    @pyqtSlot(ClientState.State)
+    @Slot(ClientState.State)
     def _set_state(self, state: ClientState.State):
         if state == self.state:
             logger.debug(f"Ignoring state change {state}")
@@ -422,6 +427,9 @@ class Client(QObject):
             chunk = file.read(chunk_size)
             if not chunk:
                 break
+            # Can happen when quitting during a transfer
+            if not self.ser:
+                return False
             wrote = self.ser.write(chunk)
             if wrote != len(chunk):
                 logger.error(f"Failed to write full chunk. wrote: {wrote} expected: {len(chunk)}")
