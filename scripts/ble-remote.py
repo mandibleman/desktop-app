@@ -1,12 +1,34 @@
 import sys
-from PyQt6.QtWidgets import QApplication, QMainWindow, QPushButton, QLabel, QVBoxLayout, QHBoxLayout, QWidget
-from PyQt6.QtCore import Qt, pyqtSignal, QObject
+
 import objc
-from Foundation import NSObject, NSLog, NSData
-from CoreBluetooth import CBCentralManager, CBPeripheral, CBCharacteristic, CBManagerStatePoweredOn, CBManagerStateUnsupported, CBManagerStateUnauthorized, CBManagerStateResetting, CBManagerStateUnknown, CBManagerStatePoweredOff, CBCharacteristicWriteWithResponse, CBCharacteristicWriteWithoutResponse
+from CoreBluetooth import (
+    CBCentralManager,
+    CBCharacteristic,
+    CBCharacteristicWriteWithoutResponse,
+    CBCharacteristicWriteWithResponse,
+    CBManagerStatePoweredOff,
+    CBManagerStatePoweredOn,
+    CBManagerStateResetting,
+    CBManagerStateUnauthorized,
+    CBManagerStateUnknown,
+    CBManagerStateUnsupported,
+    CBPeripheral,
+)
+from Foundation import NSData, NSLog, NSObject
+from PySide6.QtCore import QObject, Qt, Signal
+from PySide6.QtWidgets import (
+    QApplication,
+    QHBoxLayout,
+    QLabel,
+    QMainWindow,
+    QPushButton,
+    QVBoxLayout,
+    QWidget,
+)
 
 TARGET_DEVICE_NAME = "Sol Reader"
 TARGET_CHARACTERISTIC_UUID = "ED0C3501-A3CB-499F-93AD-2ACBAA971D63"
+
 
 class CentralManagerDelegate(NSObject):
     def init(self):
@@ -32,7 +54,9 @@ class CentralManagerDelegate(NSObject):
         elif central.state() == CBManagerStateUnknown:
             NSLog("Bluetooth state is Unknown")
 
-    def centralManager_didDiscoverPeripheral_advertisementData_RSSI_(self, central, peripheral, advertisementData, RSSI):
+    def centralManager_didDiscoverPeripheral_advertisementData_RSSI_(
+        self, central, peripheral, advertisementData, RSSI
+    ):
         local_name = advertisementData.get("kCBAdvDataLocalName")
         if local_name == TARGET_DEVICE_NAME:
             NSLog(f"Discovered {TARGET_DEVICE_NAME}")
@@ -57,13 +81,16 @@ class CentralManagerDelegate(NSObject):
                 self.target_characteristic = characteristic
 
     def send_command(self, command):
-        if hasattr(self, 'target_characteristic'):
+        if hasattr(self, "target_characteristic"):
             data = NSData.dataWithBytes_length_(bytes.fromhex(command), len(command) // 2)
-            self.peripheral.writeValue_forCharacteristic_type_(data, self.target_characteristic, CBCharacteristicWriteWithResponse)
+            self.peripheral.writeValue_forCharacteristic_type_(
+                data, self.target_characteristic, CBCharacteristicWriteWithResponse
+            )
+
 
 class RemoteControlWindow(QMainWindow):
-    sendCommandSignal = pyqtSignal(str)
-    
+    sendCommandSignal = Signal(str)
+
     def __init__(self):
         super().__init__()
         self.setWindowTitle("Remote Control")
@@ -131,7 +158,8 @@ class RemoteControlWindow(QMainWindow):
         else:
             text = event.text()
             if text:
-                self.send_command(text.encode('utf-8').hex())
+                self.send_command(text.encode("utf-8").hex())
+
 
 if __name__ == "__main__":
     app = QApplication(sys.argv)

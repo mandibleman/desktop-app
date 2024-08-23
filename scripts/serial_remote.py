@@ -4,9 +4,9 @@ import sys
 import time
 
 from PIL import Image
-from PyQt6.QtCore import QObject, Qt, pyqtSignal
-from PyQt6.QtGui import QImage, QPixmap
-from PyQt6.QtWidgets import (
+from PySide6.QtCore import QObject, Qt, Signal
+from PySide6.QtGui import QImage, QPixmap
+from PySide6.QtWidgets import (
     QApplication,
     QHBoxLayout,
     QLabel,
@@ -20,9 +20,10 @@ from src.client.client import Client, ClientState
 
 logger = logging.getLogger(__name__)
 
+
 class RemoteControlWindow(QMainWindow):
-    sendCommandSignal = pyqtSignal(str)
-    
+    sendCommandSignal = Signal(str)
+
     def __init__(self):
         super().__init__()
         self.setWindowTitle("Serial Remote Control")
@@ -79,7 +80,7 @@ class RemoteControlWindow(QMainWindow):
         image = Image.frombytes("1", (256, 256), screenshot, "raw")
         off_white = (230, 230, 230)
         off_black = (40, 40, 40)
-        image_rgb = Image.new('RGB', image.size, off_white)
+        image_rgb = Image.new("RGB", image.size, off_white)
         pixels = image.load()
         pixels_rgb = image_rgb.load()
         for y in range(image.size[1]):
@@ -90,7 +91,7 @@ class RemoteControlWindow(QMainWindow):
         qimage = QImage(image_data, image_rgb.width, image_rgb.height, QImage.Format.Format_RGB888)
         pixmap = QPixmap.fromImage(qimage)
         self.mirror_label.setPixmap(pixmap)
-    
+
     def send_command_and_update_display(self, command):
         if command == "up":
             self.c.remote_up()
@@ -122,6 +123,7 @@ class RemoteControlWindow(QMainWindow):
             logger.debug(f"Key pressed: {text}")
             # if text:
             #     self.send_command(text.encode('utf-8').hex())
+
 
 if __name__ == "__main__":
     # Configure logging
