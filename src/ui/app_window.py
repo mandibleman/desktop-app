@@ -610,7 +610,7 @@ class MainWindow(QWidget):
 
         self.logo_label = ClickableLogoLabel(self.app_model.toggle_debug_mode)
 
-        image_path = resource_path(os.path.join("images", "sol-logo.png"))
+        image_path = resource_path(os.path.join("assets", "images", "sol-logo.png"))
         pixmap = QPixmap(image_path)
 
         if pixmap.isNull():
