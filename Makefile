@@ -15,8 +15,8 @@ endif
 run:
 	python -m src.main
 
-install:
-	./make-app.sh
+bundle:
+	$(VENV_BIN_DIR)pyinstaller desktop-app.spec
 
 lint:
 	$(VENV_BIN_DIR)isort --profile black --skip venv --skip build --skip dist --skip lib .
