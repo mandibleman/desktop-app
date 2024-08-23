@@ -52,3 +52,39 @@ jobs:
         with:
           name: "${{ steps.vars.outputs.app_prefix }}"
           path: "dist/${{ steps.vars.outputs.app_prefix }}.zip"
+
+
+  build-windows:
+    runs-on:
+      group: BeefyWindows
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: 3.12
+          cache: pip
+
+      - name: Set outputs
+        id: vars
+        run: |
+          echo "app_prefix=\"Sol Reader EPUB Uploader ($(git rev-parse --short HEAD))\"" >> $GITHUB_OUTPUT
+
+      - name: Install dependencies
+        run: |
+          pip install -r requirements.txt -r requirements_windows.txt -r requirements_tools.txt
+
+      - name: Build with tester PyInstaller
+        run: pyinstaller desktop-app.spec
+
+      - name: Rename the tester executable
+        run: |
+          cd dist
+          Rename-Item "Sol Reader EPUB Uploader.exe" "${{ steps.vars.outputs.app_prefix }}.exe"
+
+      - name: Upload tester artifacts
+        uses: actions/upload-artifact@v2
+        with:
+          name: "${{ steps.vars.outputs.app_prefix }}"
+          path: "dist/${{ steps.vars.outputs.app_prefix }}.exe"
