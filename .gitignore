@@ -5,4 +5,5 @@ myenv
 build/
 dist/
 epubs/
-venv
+venv*
+dist

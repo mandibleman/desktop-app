@@ -9,7 +9,7 @@ from io import FileIO
 from typing import Optional
 
 import serial
-from PyQt6.QtCore import QObject, pyqtSignal, pyqtSlot
+from PySide6.QtCore import QObject, Signal, Slot
 
 from src.assets import resource_path
 from src.client import firmware
@@ -40,8 +40,8 @@ class ClientState:
 
 class Client(QObject):
     state = ClientState.State.DISCONNECTED
-    update_state = pyqtSignal(ClientState)
-    update_mirror_bytes = pyqtSignal(bytes)
+    update_state = Signal(ClientState)
+    update_mirror_bytes = Signal(bytes)
 
     ser: serial.Serial = None
     baudrate: int = 115200
@@ -95,7 +95,7 @@ class Client(QObject):
         else:
             self._set_state(ClientState.State.NOT_FOUND)
 
-    @pyqtSlot()
+    @Slot()
     def run(self):
         self.running.set()
         self.start()
@@ -137,7 +137,7 @@ class Client(QObject):
         else:
             return False
 
-    @pyqtSlot()
+    @Slot()
     def update_firmware(self) -> bool:
         logger.info("Updating Firmware")
         self._set_state(ClientState.State.UPDATING_FIRMWARE)
@@ -170,7 +170,7 @@ class Client(QObject):
             check_version=True,
         )
 
-    @pyqtSlot(ClientState.State)
+    @Slot(ClientState.State)
     def _set_state(self, state: ClientState.State):
         if state == self.state:
             logger.debug(f"Ignoring state change {state}")

@@ -6,7 +6,7 @@ from enum import Enum
 from typing import Optional
 
 from PIL import Image
-from PyQt6.QtCore import (
+from PySide6.QtCore import (
     QEvent,
     QObject,
     QPoint,
@@ -16,10 +16,10 @@ from PyQt6.QtCore import (
     Qt,
     QThread,
     QTimer,
-    pyqtSignal,
-    pyqtSlot,
+    Signal,
+    Slot,
 )
-from PyQt6.QtGui import (
+from PySide6.QtGui import (
     QBrush,
     QColor,
     QDragEnterEvent,
@@ -30,7 +30,7 @@ from PyQt6.QtGui import (
     QPixmap,
     QRadialGradient,
 )
-from PyQt6.QtWidgets import (
+from PySide6.QtWidgets import (
     QApplication,
     QFileDialog,
     QFrame,
@@ -54,8 +54,8 @@ logger = logging.getLogger(__name__)
 
 
 class AppModel(QObject):
-    updated = pyqtSignal(QObject)
-    file_dropped = pyqtSignal(str)
+    updated = Signal(QObject)
+    file_dropped = Signal(str)
 
     def __init__(self, port_override: Optional[str] = None):
         super().__init__()
@@ -103,7 +103,7 @@ class AppModel(QObject):
 # output area, we put their models in the same place and emit
 # signals to update the UI based on the command that was run
 class DeviceInfoMirrorModel(QObject):
-    updated = pyqtSignal(QObject)
+    updated = Signal(QObject)
 
     client: Client
     device_info: str = ""
@@ -147,7 +147,7 @@ class DeviceInfoMirrorModel(QObject):
 
 
 class ConnectionStatusModel(QObject):
-    updated = pyqtSignal(QObject)
+    updated = Signal(QObject)
 
     client: Client = None
 
@@ -203,7 +203,7 @@ class ConnectionCirclesWidget(QWidget):
         tooltip_font.setWeight(QFont.Weight.Light)
         QToolTip.setFont(tooltip_font)
 
-    @pyqtSlot(ConnectionStatusModel)
+    @Slot(ConnectionStatusModel)
     def update_model(self, model: ConnectionStatusModel):
         self.model = model
         self.update()
