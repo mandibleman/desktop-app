@@ -43,7 +43,7 @@ jobs:
           --enable-plugin=pyside6 \
           --macos-app-icon=assets/icons/sol-mark-bordered.png \
           --include-data-dir=assets/images=assets/images \
-          src/ui/app_window.py
+          src/main.py
 
       - name: Log the app bundle size
         run: |
