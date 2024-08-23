@@ -106,6 +106,9 @@ class Client(QObject):
                 if self.state.connected():
                     self.condition.wait(timeout=10)
 
+                if not self.running.is_set():
+                    break
+
                 if self.state == ClientState.State.CONNECTED:
                     # Ping periodically every 10s but only if mirroring is not enabled
                     if not self.mirroring:
@@ -117,6 +120,8 @@ class Client(QObject):
                     self.start()
 
         logger.debug("Exiting Client thread")
+        # Kill the thread
+        self.thread().exit()
 
     def stop(self, shutdown=False):
         self.commander.stop()
@@ -422,6 +427,9 @@ class Client(QObject):
             chunk = file.read(chunk_size)
             if not chunk:
                 break
+            # Can happen when quitting during a transfer
+            if not self.ser:
+                return False
             wrote = self.ser.write(chunk)
             if wrote != len(chunk):
                 logger.error(f"Failed to write full chunk. wrote: {wrote} expected: {len(chunk)}")
