@@ -4,8 +4,8 @@ import platform
 import re
 
 import requests
-from PyQt6.QtCore import QObject, Qt, QThread, pyqtSignal
-from PyQt6.QtWidgets import QDialog, QLabel, QProgressBar, QPushButton, QVBoxLayout
+from PySide6.QtCore import QObject, Qt, QThread, Signal
+from PySide6.QtWidgets import QDialog, QLabel, QProgressBar, QPushButton, QVBoxLayout
 
 from src.app_restart import switch_to_new_executable
 from src.version import APP_VERSION, compare_versions
@@ -14,8 +14,8 @@ logger = logging.getLogger(__name__)
 
 
 class UpdateCheckWorker(QObject):
-    updateAvailable = pyqtSignal(str, str)
-    noUpdate = pyqtSignal()
+    updateAvailable = Signal(str, str)
+    noUpdate = Signal()
 
     def __init__(self):
         self.is_mac = platform.system() == "Darwin"
@@ -56,8 +56,8 @@ class UpdateCheckWorker(QObject):
 
 
 class DownloadWorker(QObject):
-    downloadProgress = pyqtSignal(int)
-    downloadComplete = pyqtSignal(str)
+    downloadProgress = Signal(int)
+    downloadComplete = Signal(str)
 
     def __init__(self, version: str, desktop_app_url: str):
         super().__init__()
@@ -103,9 +103,9 @@ class DownloadWorker(QObject):
 
 
 class AppUpdateModel(QObject):
-    updateAvailable = pyqtSignal(str, str)
-    downloadProgress = pyqtSignal(int)
-    downloadComplete = pyqtSignal(str)
+    updateAvailable = Signal(str, str)
+    downloadProgress = Signal(int)
+    downloadComplete = Signal(str)
     latest_version = 0
     desktop_app_url = ""
 
