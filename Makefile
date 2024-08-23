@@ -1,7 +1,7 @@
 PHONY: run
 
 run:
-	python -m src.ui.app_window
+	python -m src.main
 
 install:
 	./make-app.sh
