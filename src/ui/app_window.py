@@ -26,6 +26,7 @@ from PySide6.QtGui import (
     QDropEvent,
     QFont,
     QImage,
+    QLinearGradient,
     QPainter,
     QPixmap,
     QRadialGradient,
@@ -333,7 +334,8 @@ class TitleWidget(QWidget):
         self.setStyleSheet(
             """
             background-color: #222;
-            border-radius: 5px;
+            border-radius-top-left: 5px;
+            border-radius-top-right: 5px;
         """
         )
 
@@ -351,7 +353,8 @@ class CustomTitleBar(QWidget):
         self.background.setStyleSheet(
             """
             background-color: #222;
-            border-radius: 5px;
+            border-top-left-radius: 5px;
+            border-top-right-radius: 5px;
             padding-right: 0px;  /* Add extra space to the right */
             padding-left: 10px;
         """
@@ -378,7 +381,10 @@ class CustomTitleBar(QWidget):
             QPushButton {
                 background-color: #222;
                 color: white;
-                border-radius: 5px;
+                border-top-right-radius: 5px;
+                border-top-left-radius: 5px;
+                border-bottom-left-radius: 0;
+                border-bottom-right-radius: 0;
                 font-weight: bold;
             }
             QPushButton:hover {
@@ -571,9 +577,11 @@ class MainWindow(QWidget):
         )  # + self.debug_buttons_height + self.debug_mirror_height))
 
         # Set the wood texture as background using QGraphicsScene
-        texture_path = resource_path(os.path.join("images", "stone_texture.jpeg"))
-        pixmap = QPixmap(texture_path)
-        brush = QBrush(pixmap)
+        gradient = QLinearGradient(0, 0, 0, scene.height())
+        gradient.setColorAt(0, QColor(23, 23, 23))
+        gradient.setColorAt(1, QColor(0, 0, 0))
+        brush = QBrush(gradient)
+
         scene.setBackgroundBrush(brush)
         view.setScene(scene)
 
@@ -686,18 +694,6 @@ class MainWindow(QWidget):
         # Set the stylesheet for dark theme
         self.setStyleSheet(
             """
-                           /*
-            QWidget {
-                background-color: #2c2c2c;
-                color: #ffffff;
-                font-family: Arial;
-                font-size: 14px;
-            }*/
-            /*QLabel {
-                background-color: #3b3b3b;
-                padding: 8px;
-                border-radius: 4px;
-            }*/
             QLineEdit {
                 background-color: #3b3b3b;
                 padding: 8px;

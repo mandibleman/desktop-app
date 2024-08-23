@@ -1,7 +1,7 @@
 PHONY: run
 
 run:
-	python direct-gui-qt.py
+	python -m src.ui.app_window
 
 install:
 	./make-app.sh
