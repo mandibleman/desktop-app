@@ -70,7 +70,7 @@ jobs:
         id: vars
         run: |
           $commitHash = (git rev-parse --short HEAD)
-          echo "app_prefix=`"Sol Reader EPUB Uploader ($commitHash)`"" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          echo "app_prefix=Sol Reader EPUB Uploader ($commitHash)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
         shell: pwsh
 
       - name: Install dependencies
