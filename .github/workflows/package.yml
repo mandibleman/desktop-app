@@ -11,6 +11,8 @@ on:
 jobs:
   build-macos:
     runs-on: macos-latest
+    outputs:
+      app_prefix: ${{ steps.vars.outputs.app_prefix }}
     steps:
       - uses: actions/checkout@v4
 
@@ -68,6 +70,8 @@ jobs:
   build-windows:
     runs-on:
       group: BeefyWindows
+    outputs:
+      app_prefix: ${{ steps.vars.outputs.app_prefix }}
     steps:
       - uses: actions/checkout@v4
 
@@ -109,21 +113,20 @@ jobs:
           TAG_NAME="${GITHUB_REF}"
           VERSION=${TAG_NAME#refs/tags/release/v}
           echo "version=$VERSION" >> $GITHUB_OUTPUT
-          echo "app_prefix=Sol Reader EPUB Uploader ($(git rev-parse --short HEAD))" >> $GITHUB_OUTPUT
 
       - name: Download macOS binaries
         id: download-macos-binaries
         uses: actions/download-artifact@v4
         with:
-          name: "${{ steps.vars.outputs.app_prefix }} (macOS)"
-          path: "${{ steps.vars.outputs.app_prefix }} (macOS)"
+          name: "${{ needs.build-macos.outputs.app_prefix }} (macOS)"
+          path: "${{ needs.build-macos.outputs.app_prefix }} (macOS)"
 
       - name: Download Windows binaries
         id: download-windows-binaries
         uses: actions/download-artifact@v4
         with:
-          name: "${{ steps.vars.outputs.app_prefix }} (Windows)"
-          path: "${{ steps.vars.outputs.app_prefix }} (Windows)"
+          name: "${{ needs.build-windows.outputs.app_prefix }} (Windows)"
+          path: "${{ needs.build-windows.outputs.app_prefix }} (Windows)"
 
       - name: Create macOS release
         run: |
