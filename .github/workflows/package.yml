@@ -130,7 +130,7 @@ jobs:
 
       - name: Create macOS release
         run: |
-          ls ${{ steps.download-macos-binaries.outputs.download-path }}
+          ls "${{ steps.download-macos-binaries.outputs.download-path }}"
           curl -X POST 'https://api.sindarin.com/firmware/' \
           -H "Authorization: Tolkien ${{ secrets.SOL_AUTH_TOLKIEN }}  " \
           -F "version=${{ steps.vars.outputs.version }}" \
@@ -142,7 +142,7 @@ jobs:
 
       - name: Create epub-render release
         run: |
-          ls ${{ steps.download-windows-binaries.outputs.download-path }}
+          ls "${{ steps.download-windows-binaries.outputs.download-path }}""
           curl -X POST 'https://api.sindarin.com/firmware/' \
           -H "Authorization: Tolkien ${{ secrets.SOL_AUTH_TOLKIEN }}  " \
           -F "version=${{ steps.vars.outputs.version }}" \
@@ -157,8 +157,8 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/')
         with:
           files: |
-            ${{ steps.download-macos-binaries.outputs.download-path }}/Sol Reader EPUB Uploader.zip
-            ${{ steps.download-windows-binaries.outputs.download-path }}/Sol Reader EPUB Uploader.exe
+            "${{ steps.download-macos-binaries.outputs.download-path }}/Sol Reader EPUB Uploader.zip"
+            "${{ steps.download-windows-binaries.outputs.download-path }}/Sol Reader EPUB Uploader.exe"
 
       - name: Notify Slack
         run: |
