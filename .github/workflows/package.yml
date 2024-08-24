@@ -37,15 +37,28 @@ jobs:
         run: |
           du -sh "dist/Sol Reader EPUB Uploader.app"
 
-      - name: Rename the tester executable
+      - name: Install Apple certificates
+        uses: apple-actions/import-codesign-certs@v3
+        with:
+          p12-file-base64: ${{ secrets.CERTIFICATES_P12 }}
+          p12-password: ${{ secrets.CERTIFICATES_P12_PASSWORD }}
+
+      - name: Sign the .app
         run: |
           cd dist
-          mv "Sol Reader EPUB Uploader.app" "${{ steps.vars.outputs.app_prefix }}.app"
+          codesign --force --deep --options runtime --sign "Developer ID Application: Sindarin, Inc. (MCF2558538)" "Sol Reader EPUB Uploader.app"
 
       - name: Zip the .app
         run: |
           cd dist
+          mv "Sol Reader EPUB Uploader.app" "${{ steps.vars.outputs.app_prefix }}.app"
+          # Create a zip file with sha for GitHub
           zip --symlinks -r "${{ steps.vars.outputs.app_prefix }}.zip" "${{ steps.vars.outputs.app_prefix }}.app"
+
+      - name: Notarize the zip
+        run: |
+          cd dist
+          xcrun notarytool submit "Sol Reader EPUB Uploader.zip" --apple-id ${{ secrets.NOTARAZATION_USERNAME }} --password ${{ secrets.NOTARIZATION_PASSWORD }} --team-id ${{ secrets.NOTARIZATION_TEAMID }} --wait
 
       - name: Upload Artifacts
         uses: actions/upload-artifact@v4

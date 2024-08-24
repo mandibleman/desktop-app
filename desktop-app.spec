@@ -116,7 +116,7 @@ elif platform.system() == "Darwin":
         coll,
         name="Sol Reader EPUB Uploader.app",
         icon="assets/icons/appicon.icns",
-        bundle_identifier="",
+        bundle_identifier="com.solreader.desktop-app",
         # TODO: Do some version stuff probably
         version="0.0.1",
         info_plist={
