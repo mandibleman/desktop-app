@@ -32,6 +32,14 @@ write_git_command(
     "build", "git_release.txt", ["git", "describe", "--tags", "--match", "release/v*", "--dirty", "--always"]
 )
 
+version = "0.0.0"
+try:
+    git_release = open("build/git_release.txt").read().strip()
+    version = git_release.split("-")[0].split("v")[1]
+    print(f"Version: {version}")
+except Exception as e:
+    print(f"Error capturing git version: {e}")
+
 esptool_dir = os.path.dirname(esptool.__file__)
 espefuse_dir = os.path.dirname(espefuse.__file__)
 
@@ -118,7 +126,7 @@ elif platform.system() == "Darwin":
         icon="assets/icons/appicon.icns",
         bundle_identifier="com.solreader.desktop-app",
         # TODO: Do some version stuff probably
-        version="0.0.1",
+        version=version,
         info_plist={
             # "NSCameraUsageDescription": "This application requires camera access to function properly.",
         },

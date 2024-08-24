@@ -91,13 +91,74 @@ jobs:
       - name: Build with tester PyInstaller
         run: pyinstaller desktop-app.spec
 
-      - name: Rename the tester executable
-        run: |
-          cd dist
-          Rename-Item "Sol Reader EPUB Uploader.exe" "${{ steps.vars.outputs.app_prefix }}.exe"
-
       - name: Upload tester artifacts
-        uses: actions/upload-artifact@v2
+        uses: actions/upload-artifact@v4
         with:
           name: "${{ steps.vars.outputs.app_prefix }} (Windows)"
-          path: "dist/${{ steps.vars.outputs.app_prefix }}.exe"
+          path: "dist/Sol Reader EPUB Uploader.exe"
+
+  release:
+    if: contains(github.ref, 'refs/tags/release/v')
+    name: "Create Release"
+    needs: [build-macos, build-windows]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Set version
+        id: vars
+        run: |
+          TAG_NAME="${GITHUB_REF}"
+          VERSION=${TAG_NAME#refs/tags/release/v}
+          echo "version=$VERSION" >> $GITHUB_OUTPUT
+          echo "app_prefix=Sol Reader EPUB Uploader ($(git rev-parse --short HEAD))" >> $GITHUB_OUTPUT
+
+      - name: Download macOS binaries
+        id: download-macos-binaries
+        uses: actions/download-artifact@v4
+        with:
+          name: "${{ steps.vars.outputs.app_prefix }} (macOS)"
+          path: "${{ steps.vars.outputs.app_prefix }} (macOS)"
+
+      - name: Download Windows binaries
+        id: download-windows-binaries
+        uses: actions/download-artifact@v4
+        with:
+          name: "${{ steps.vars.outputs.app_prefix }} (Windows)"
+          path: "${{ steps.vars.outputs.app_prefix }} (Windows)"
+
+      - name: Create macOS release
+        run: |
+          ls ${{ steps.download-macos-binaries.outputs.download-path }}
+          curl -X POST 'https://api.sindarin.com/firmware/' \
+          -H "Authorization: Tolkien ${{ secrets.SOL_AUTH_TOLKIEN }}  " \
+          -F "version=${{ steps.vars.outputs.version }}" \
+          -F "file=@${{ steps.download-macos-binaries.outputs.download-path }}/Sol Reader EPUB Uploader.zip;type=application/octet-stream" \
+          -F "role=DEBUG" \
+          -F "device=DESKTOP_MAC_ARM" \
+          -F "git_sha=${{ github.sha }}" \
+          -F "release_notes=TODO"
+
+      - name: Create epub-render release
+        run: |
+          ls ${{ steps.download-windows-binaries.outputs.download-path }}
+          curl -X POST 'https://api.sindarin.com/firmware/' \
+          -H "Authorization: Tolkien ${{ secrets.SOL_AUTH_TOLKIEN }}  " \
+          -F "version=${{ steps.vars.outputs.version }}" \
+          -F "file=@${{ steps.download-windows-binaries.outputs.download-path }}/Sol Reader EPUB Uploader.exe;type=application/octet-stream" \
+          -F "role=DEBUG" \
+          -F "device=DESKTOP_WINDOWS" \
+          -F "git_sha=${{ github.sha }}" \
+          -F "release_notes=TODO"
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        if: startsWith(github.ref, 'refs/tags/')
+        with:
+          files: |
+            ${{ steps.download-macos-binaries.outputs.download-path }}/Sol Reader EPUB Uploader.zip
+            ${{ steps.download-windows-binaries.outputs.download-path }}/Sol Reader EPUB Uploader.exe
+
+      - name: Notify Slack
+        run: |
+          curl -X POST -H 'Content-type: application/json' \
+          --data "{\"text\":\"New desktop app release ${{ steps.vars.outputs.version }} has been uploaded. See it at https://api.sindarin.com/admin/devices/firmwaredownload/\"}" \
+          ${{ secrets.SLACK_WEBHOOK_URL }}
