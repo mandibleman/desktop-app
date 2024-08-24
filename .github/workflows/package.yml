@@ -140,9 +140,9 @@ jobs:
           -F "git_sha=${{ github.sha }}" \
           -F "release_notes=TODO"
 
-      - name: Create epub-render release
+      - name: Create Windows release
         run: |
-          ls "${{ steps.download-windows-binaries.outputs.download-path }}""
+          ls "${{ steps.download-windows-binaries.outputs.download-path }}"
           curl -X POST 'https://api.sindarin.com/firmware/' \
           -H "Authorization: Tolkien ${{ secrets.SOL_AUTH_TOLKIEN }}  " \
           -F "version=${{ steps.vars.outputs.version }}" \
