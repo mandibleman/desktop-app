@@ -503,7 +503,6 @@ class Client(QObject):
 
     @_command_lock
     def transfer_book(self, uuid: str, json_file: FileIO, epub_file: FileIO) -> bool:
-
         def progress(progress):
             self.update_state.emit(ClientState(state=ClientState.State.TRANSFERRING_BOOK, progress=progress))
 

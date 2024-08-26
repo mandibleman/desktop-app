@@ -1,0 +1,167 @@
+name: Build Application
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+    tags:
+      - "release/v*"
+
+jobs:
+  build-macos:
+    runs-on: macos-latest
+    outputs:
+      app_prefix: ${{ steps.vars.outputs.app_prefix }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: 3.12
+          cache: pip
+
+      - name: Set outputs
+        id: vars
+        run: |
+          echo "app_prefix=Sol Reader EPUB Uploader ($(git rev-parse --short HEAD))" >> $GITHUB_OUTPUT
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt -r requirements_macos.txt -r requirements_tools.txt
+
+      - name: Build with PyInstaller
+        run: pyinstaller desktop-app.spec
+
+      - name: Log the app bundle size
+        run: |
+          du -sh "dist/Sol Reader EPUB Uploader.app"
+
+      - name: Install Apple certificates
+        uses: apple-actions/import-codesign-certs@v3
+        with:
+          p12-file-base64: ${{ secrets.CERTIFICATES_P12 }}
+          p12-password: ${{ secrets.CERTIFICATES_P12_PASSWORD }}
+
+      - name: Sign the .app
+        run: |
+          cd dist
+          codesign --force --deep --options runtime --sign "Developer ID Application: Sindarin, Inc. (MCF2558538)" "Sol Reader EPUB Uploader.app"
+
+      - name: Zip the .app
+        run: |
+          cd dist
+          zip --symlinks -r "Sol Reader EPUB Uploader.zip" "Sol Reader EPUB Uploader.app"
+
+      - name: Notarize the zip
+        if: contains(github.ref, 'refs/tags/release/v') || github.ref == 'refs/heads/main'
+        run: |
+          cd dist
+          xcrun notarytool submit "Sol Reader EPUB Uploader.zip" --apple-id ${{ secrets.NOTARAZATION_USERNAME }} --password ${{ secrets.NOTARIZATION_PASSWORD }} --team-id ${{ secrets.NOTARIZATION_TEAMID }} --wait
+
+      - name: Upload Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: "${{ steps.vars.outputs.app_prefix }} (macOS)"
+          path: "dist/Sol Reader EPUB Uploader.zip"
+
+
+  build-windows:
+    runs-on:
+      group: BeefyWindows
+    outputs:
+      app_prefix: ${{ steps.vars.outputs.app_prefix }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: 3.12
+          cache: pip
+
+      - name: Set outputs
+        id: vars
+        run: |
+          $commitHash = (git rev-parse --short HEAD)
+          echo "app_prefix=Sol Reader EPUB Uploader ($commitHash)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+        shell: pwsh
+
+      - name: Install dependencies
+        run: |
+          pip install -r requirements.txt -r requirements_windows.txt -r requirements_tools.txt
+
+      - name: Build with tester PyInstaller
+        run: pyinstaller desktop-app.spec
+
+      - name: Upload tester artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: "${{ steps.vars.outputs.app_prefix }} (Windows)"
+          path: "dist/Sol Reader EPUB Uploader.exe"
+
+  release:
+    if: contains(github.ref, 'refs/tags/release/v')
+    name: "Create Release"
+    needs: [build-macos, build-windows]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Set version
+        id: vars
+        run: |
+          TAG_NAME="${GITHUB_REF}"
+          VERSION=${TAG_NAME#refs/tags/release/v}
+          echo "version=$VERSION" >> $GITHUB_OUTPUT
+
+      - name: Download macOS binaries
+        id: download-macos-binaries
+        uses: actions/download-artifact@v4
+        with:
+          name: "${{ needs.build-macos.outputs.app_prefix }} (macOS)"
+          path: "${{ needs.build-macos.outputs.app_prefix }} (macOS)"
+
+      - name: Download Windows binaries
+        id: download-windows-binaries
+        uses: actions/download-artifact@v4
+        with:
+          name: "${{ needs.build-windows.outputs.app_prefix }} (Windows)"
+          path: "${{ needs.build-windows.outputs.app_prefix }} (Windows)"
+
+      - name: Create macOS release
+        run: |
+          ls "${{ steps.download-macos-binaries.outputs.download-path }}"
+          curl -X POST 'https://api.sindarin.com/firmware/' \
+          -H "Authorization: Tolkien ${{ secrets.SOL_AUTH_TOLKIEN }}  " \
+          -F "version=${{ steps.vars.outputs.version }}" \
+          -F "file=@${{ steps.download-macos-binaries.outputs.download-path }}/Sol Reader EPUB Uploader.zip;type=application/octet-stream" \
+          -F "role=DEBUG" \
+          -F "device=DESKTOP_MAC_ARM" \
+          -F "git_sha=${{ github.sha }}" \
+          -F "release_notes=TODO"
+
+      - name: Create Windows release
+        run: |
+          ls "${{ steps.download-windows-binaries.outputs.download-path }}"
+          curl -X POST 'https://api.sindarin.com/firmware/' \
+          -H "Authorization: Tolkien ${{ secrets.SOL_AUTH_TOLKIEN }}  " \
+          -F "version=${{ steps.vars.outputs.version }}" \
+          -F "file=@${{ steps.download-windows-binaries.outputs.download-path }}/Sol Reader EPUB Uploader.exe;type=application/octet-stream" \
+          -F "role=DEBUG" \
+          -F "device=DESKTOP_WINDOWS" \
+          -F "git_sha=${{ github.sha }}" \
+          -F "release_notes=TODO"
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            "${{ steps.download-macos-binaries.outputs.download-path }}/Sol Reader EPUB Uploader.zip"
+            "${{ steps.download-windows-binaries.outputs.download-path }}/Sol Reader EPUB Uploader.exe"
+
+      - name: Notify Slack
+        run: |
+          curl -X POST -H 'Content-type: application/json' \
+          --data "{\"text\":\"New desktop app release ${{ steps.vars.outputs.version }} has been uploaded. See it at https://api.sindarin.com/admin/devices/firmwaredownload/\"}" \
+          ${{ secrets.SLACK_WEBHOOK_URL }}
