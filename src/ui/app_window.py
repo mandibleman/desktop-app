@@ -7,7 +7,9 @@ from typing import Optional
 
 from PIL import Image
 from PySide6.QtCore import (
+    Q_ARG,
     QEvent,
+    QMetaObject,
     QObject,
     QPoint,
     QPointF,
@@ -747,7 +749,11 @@ class MainWindow(QWidget):
         self.file_button.setText(f"Uploading File\n{file_name}")
         # Set the filename as the button's description (appears below the main text)
         self.file_button.setStyleSheet("QPushButton { text-align: center; }")
-        self.app_model.transfer_file(file_path, self.show_message)
+
+        def show_message(message: str):
+            QMetaObject.invokeMethod(self, self.show_message.__name__, Q_ARG(str, message))
+
+        self.app_model.transfer_file(file_path, show_message)
 
     def select_file(self, file_path=None):
         if file_path is None:
@@ -761,6 +767,7 @@ class MainWindow(QWidget):
         if state.state == ClientState.State.TRANSFERRING_BOOK:
             self.progress_bar.setValue(state.progress)
 
+    @Slot(str)
     def show_message(self, message):
         self.file_button.setText(message + "\n\nSelect Another File")
         self.progress_bar.setValue(0)
