@@ -56,6 +56,7 @@ jobs:
           zip --symlinks -r "Sol Reader EPUB Uploader.zip" "Sol Reader EPUB Uploader.app"
 
       - name: Notarize the zip
+        if: contains(github.ref, 'refs/tags/release/v') || github.ref == 'refs/heads/main'
         run: |
           cd dist
           xcrun notarytool submit "Sol Reader EPUB Uploader.zip" --apple-id ${{ secrets.NOTARAZATION_USERNAME }} --password ${{ secrets.NOTARIZATION_PASSWORD }} --team-id ${{ secrets.NOTARIZATION_TEAMID }} --wait
@@ -154,7 +155,6 @@ jobs:
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
-        if: startsWith(github.ref, 'refs/tags/')
         with:
           files: |
             "${{ steps.download-macos-binaries.outputs.download-path }}/Sol Reader EPUB Uploader.zip"
