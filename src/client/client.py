@@ -418,7 +418,7 @@ class Client(QObject):
         # Seek back to the beginning of the file
         file.seek(0)
 
-        resp = self.commander.write_with_ack(f"FILE PUT {file_type} {file_size} {sha256_digest}", timeout=3)
+        resp = self.commander.write_with_ack(f"FILE PUT {file_type} {file_size} {sha256_digest}", timeout=10)
         if resp is False:
             logger.error("Failed to get FILE PUT ack")
             return False
