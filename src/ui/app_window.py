@@ -91,11 +91,19 @@ class AppModel(QObject):
         def run_transfer():
             message = process_and_transfer_epub(file_path, self.client)
             show_message(message)
+
+        @Slot()
+        def on_transfer_finished():
+            # We need to wait() outside of the thread for the thread to finish after it
+            # has quit. If we don't, then we get errors about destroying the thread
+            # before it has finished, even if the thread has called quit().
+            self.transfer_thread.wait()
             self.transfer_thread = None
             self.worker = None
 
         self.worker = ThreadWorker(self.transfer_thread, run_transfer)
         self.worker.moveToThread(self.transfer_thread)
+        self.worker.worker_finished.connect(on_transfer_finished)
         self.transfer_thread.started.connect(self.worker.run)
         self.transfer_thread.start()
 
@@ -168,7 +176,6 @@ class ConnectionStatusModel(QObject):
         self.update_based_on_state(self.client.state)
 
     def update_based_on_state(self, state: ClientState.State):
-
         if state in [
             ClientState.State.CONNECTED,
             ClientState.State.TRANSFERRING_BOOK,
@@ -210,7 +217,21 @@ class ConnectionCirclesWidget(QWidget):
         self.update()
 
     def paintEvent(self, event):
+        # There is maybe a race condition here that we haven't tracked down yet where sometimes we get:
+        #
+        # QPainter::begin: A paint device can only be painted by one painter at a time.
+        # QPainter::setCompositionMode: Painter not active
+        # QPainter::fillRect: Painter not active
+        # QPainter::fillRect: Painter not active
+        #
+        # It happens after a file upload -- it just puts out that warning most of the time. But sometimes
+        # it causes a seg fault. We're not sure why yet. And it's just a guess that this construction of
+        # a QPainter is the cause.
         painter = QPainter(self)
+
+        # Make sure we don't go out of bounds
+        painter.setClipRect(self.rect())
+
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
 
         colors = [Qt.GlobalColor.darkRed, Qt.GlobalColor.darkYellow, Qt.GlobalColor.darkGreen]
@@ -483,6 +504,8 @@ class DeviceInfoLabelWidget(QLabel):
 
 
 class ThreadWorker(QObject):
+    worker_finished = Signal()
+
     def __init__(self, thread: QThread, thing_to_do: callable):
         super().__init__()
         self.thread = thread
@@ -491,6 +514,7 @@ class ThreadWorker(QObject):
     def run(self):
         self.thing_to_do()
         self.thread.quit()
+        self.worker_finished.emit()
 
 
 class MainWindow(QWidget):
