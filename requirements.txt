@@ -9,5 +9,4 @@ PySide6_Essentials==6.7.2
 six==1.16.0
 soupsieve==2.5
 requests==2.32.3
-pyinstaller==6.10.0
 setuptools
