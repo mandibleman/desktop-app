@@ -2,7 +2,7 @@
 
 
 a = Analysis(
-    ['src/ui/app_window.py'],
+    ['src/main.py'],
     pathex=['.'],
     binaries=[],
     datas=[('images', 'images')],
@@ -12,7 +12,6 @@ a = Analysis(
     runtime_hooks=[],
     excludes=[],
     noarchive=False,
-    optimize=0,
 )
 pyz = PYZ(a.pure)
 
@@ -26,13 +25,12 @@ exe = EXE(
     bootloader_ignore_signals=False,
     strip=True,
     upx=True,
-    console=True,
+    console=False,
     disable_windowed_traceback=False,
     argv_emulation=False,
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
-    icon=['images/sol-mark-bordered.png'],
 )
 coll = COLLECT(
     exe,
@@ -42,4 +40,10 @@ coll = COLLECT(
     upx=True,
     upx_exclude=[],
     name='Sol Reader EPUB Uploader',
+)
+app = BUNDLE(
+    coll,
+    name='Sol Reader EPUB Uploader.app',
+    icon=None,
+    bundle_identifier=None,
 )

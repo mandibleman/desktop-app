@@ -8,7 +8,7 @@ VENV_BIN_DIR := $(shell if [ -d venv/bin ]; then echo "venv/bin/"; else echo "";
 endif
 
 console:
-	./make-app.sh --console
+	$(VENV_BIN_DIR)pyinstaller --noconfirm --onedir --strip --add-data=images:images --name="Sol Reader EPUB Uploader" --paths="." --windowed src/main.py
 	./dist/Sol\ Reader\ EPUB\ Uploader/Sol\ Reader\ EPUB\ Uploader
 
 clean:
@@ -19,7 +19,8 @@ req:
 	$(VENV_BIN_DIR)pip install -r requirements_tools.txt
 
 run:
-	$(VENV_BIN_DIR)python -m src.main
+	$(VENV_BIN_DIR)python -m src.main --debug --log-level DEBUG
+
 
 bundle:
 	$(VENV_BIN_DIR)pyinstaller desktop-app.spec --noconfirm

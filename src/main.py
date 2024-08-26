@@ -15,7 +15,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--debug", action="store_true", help="Enable debug mode")
     parser.add_argument("--port", type=str, help="Override serial port to connect to")
-    parser.add_argument("--log-level", choices=log_levels, default="WARNING", help="Set the log level")
+    parser.add_argument("--log-level", choices=log_levels, default="INFO", help="Set the log level")
     args = parser.parse_args()
 
     logging.basicConfig(
