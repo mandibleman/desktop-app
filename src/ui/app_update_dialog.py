@@ -407,6 +407,7 @@ class AppUpdateDialog(QDialog):
             QPushButton:hover {
                 background-color: #555555;
             }
+            QPushButton:disabled {
                 background-color: #2a2a2a;
                 color: #888888;
             }
@@ -426,21 +427,39 @@ class AppUpdateDialog(QDialog):
 
     def on_download_clicked(self):
         self.downloadButton.setEnabled(False)
+        self.downloadButton.setText(self.tr("Downloading..."))
         self.app_update_model.download_update()
 
     def update_progress(self, value: int):
         self.progress_bar.setValue(value)
+        if value < 100:
+            self.downloadButton.setText(f"Downloading... {value}%")
+        else:
+            self.downloadButton.setText(self.tr("Installing..."))
 
     def on_download_complete(self, executable_file_path: str):
-        # Check that executable_file_path exists
         if not os.path.exists(executable_file_path):
             logger.error(f'Download failed, path="{executable_file_path}" doesn\'t exist')
+            self.downloadButton.setText(self.tr("Download Failed"))
             self.accept()
             return
 
         logger.info(f"Download completed: {executable_file_path} {self.app_model}")
-        switch_to_new_executable(executable_file_path, self.app_model, self.log_file_path)
-        self.accept()  # Close the dialog
+        # We don't need to set the text to "Installing..." here anymore
+        # as it's already set when progress reaches 100%
+
+        # Start the installation process
+        self.install_update(executable_file_path)
+
+    def install_update(self, executable_file_path: str):
+        try:
+            switch_to_new_executable(executable_file_path, self.app_model, self.log_file_path)
+            self.downloadButton.setText(self.tr("Restarting..."))
+        except Exception as e:
+            logger.error(f"Error during installation: {e}")
+            self.downloadButton.setText(self.tr("Installation Failed"))
+        finally:
+            self.accept()  # Close the dialog
 
     def sizeHint(self):
         return QSize(320, 220)  # Update size hint to match new fixed size

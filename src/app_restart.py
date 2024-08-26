@@ -70,10 +70,19 @@ def switch_to_new_executable(executable_file_path: str, app_model, log_file_path
     # Make script executable
     os.chmod(temp_script, 0o755)
     logger.info(f"Executing: {temp_script} {sys.argv[1:]}")
-    subprocess.Popen([temp_script] + sys.argv[1:])
+
+    # Shutdown the app model
     logger.info("Shutting down current process")
     app_model.shutdown()
-    sys.exit(0)
+
+    # Wait for a short time to ensure shutdown is complete
+    time.sleep(2)
+
+    # Now run the temp update script
+    subprocess.Popen([temp_script] + sys.argv[1:])
+
+    # Exit without calling sys.exit()
+    os._exit(0)
 
 
 def create_temp_update_script(current_app_path, new_executable_path, archive_directory_path, log_file_path):
