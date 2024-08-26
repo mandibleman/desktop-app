@@ -552,6 +552,8 @@ class MainWindow(QWidget):
         if not is_python_executable():
             self.app_update_dialog = AppUpdateDialog(self.app_update_model)
             self.app_update_dialog.show()
+        else:
+            logger.info("Not updating because not a Python executable: skipping update dialog")
 
     def reload(self):
         # Unhide the debug buttons if debug mode is enabled

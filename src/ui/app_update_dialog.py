@@ -2,9 +2,10 @@ import logging
 import os
 import platform
 import re
+import zipfile
 
 import requests
-from PySide6.QtCore import QObject, Qt, QThread, Signal
+from PySide6.QtCore import QObject, QPoint, QRectF, QSize, Qt, QThread, Signal
 from PySide6.QtGui import QBrush, QColor, QLinearGradient
 from PySide6.QtWidgets import (
     QDialog,
@@ -52,7 +53,7 @@ class UpdateCheckWorker(QObject):
                     logger.info(f"Update available: {latest_version}")
                     self.updateAvailable.emit(str(latest_version), desktop_app_url)
                 else:
-                    logger.info("No updates available.")
+                    logger.info(f"No updates available: running {local_version} latest {latest_version}")
                     self.noUpdate.emit()
             else:
                 logger.error(f"Error checking for updates: {response.status_code}")
@@ -83,31 +84,36 @@ class DownloadWorker(QObject):
 
     def run(self):
         block_size = 1024
-        files = [(f"desktop-app-v{self.version}.{'app' if self.is_mac else 'exe'}", self.desktop_app_url)]
+        zip_file_name = f"desktop-app-v{self.version}.zip"
 
         try:
-            for file_name, url in files:
-                start_byte = self._get_start_byte(file_name)
+            start_byte = self._get_start_byte(zip_file_name)
 
-                headers = {}
-                if start_byte:
-                    headers["Range"] = f"bytes={start_byte}-"
+            headers = {}
+            if start_byte:
+                headers["Range"] = f"bytes={start_byte}-"
 
-                response = requests.get(url, headers=headers, stream=True)
-                total_size_in_bytes = int(response.headers.get("content-length", 0)) + start_byte
-                progress_bar = start_byte
+            response = requests.get(self.desktop_app_url, headers=headers, stream=True)
+            total_size_in_bytes = int(response.headers.get("content-length", 0)) + start_byte
+            progress_bar = start_byte
 
-                with open(file_name, "ab" if start_byte else "wb") as file:
-                    for data in response.iter_content(block_size):
-                        progress_bar += len(data)
-                        file.write(data)
+            with open(zip_file_name, "ab" if start_byte else "wb") as file:
+                for data in response.iter_content(block_size):
+                    progress_bar += len(data)
+                    file.write(data)
 
-                        percent_completed = int((progress_bar / total_size_in_bytes) * 100)
-                        self.downloadProgress.emit(percent_completed)
+                    percent_completed = int((progress_bar / total_size_in_bytes) * 100)
+                    self.downloadProgress.emit(percent_completed)
 
-            self.downloadComplete.emit(os.path.abspath(files[0][0]))
+            # Extract the zip file
+            extracted_file = self._extract_zip(zip_file_name)
+            if extracted_file:
+                self.downloadComplete.emit(os.path.abspath(extracted_file))
+            else:
+                logger.error("Failed to extract executable from zip file")
+                self.downloadComplete.emit("")
         except Exception as e:
-            logger.error(f"Error downloading file: {e}")
+            logger.error(f"Error downloading or extracting file: {e}")
             self.downloadComplete.emit("")
 
     def _get_start_byte(self, file_name):
@@ -115,6 +121,35 @@ class DownloadWorker(QObject):
         if os.path.exists(file_name):
             return os.path.getsize(file_name)
         return 0
+
+    def _extract_zip(self, zip_file_name):
+        """Extract the contents of the zip file and return the path to the executable."""
+        try:
+            with zipfile.ZipFile(zip_file_name, "r") as zip_ref:
+                file_list = zip_ref.namelist()
+
+                # Look for .app directory or .exe file
+                app_dir = next((f for f in file_list if f.endswith(".app/")), None)
+                exe_file = next((f for f in file_list if f.endswith(".exe")), None)
+
+                if app_dir:
+                    # Extract the entire .app directory
+                    app_name = app_dir.rstrip("/")
+                    zip_ref.extractall()
+                    executable_path = app_name
+                elif exe_file:
+                    # Extract only the .exe file
+                    zip_ref.extract(exe_file)
+                    executable_path = exe_file
+                else:
+                    logger.error(f"No .app directory or .exe file found in zip: {file_list}")
+                    return None
+
+                os.remove(zip_file_name)  # Remove the zip file after extraction
+                return os.path.abspath(executable_path)
+        except Exception as e:
+            logger.error(f"Error extracting zip file: {e}")
+            return None
 
 
 class AppUpdateModel(QObject):
@@ -194,15 +229,23 @@ class AppUpdateDialog(QDialog):
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
 
         self.main_layout = QVBoxLayout(self)
-        self.main_layout.setContentsMargins(0, 0, 0, 0)
+        self.main_layout.setContentsMargins(10, 10, 10, 10)  # Add margins for the border
         self.main_layout.setSpacing(0)
 
         # Create the custom frame
         self.frame = QFrame(self)
-        self.frame.setStyleSheet("background-color: #222; border-radius: 10px;")
+        self.frame.setStyleSheet(
+            """
+            background-color: #222;
+            border-radius: 10px;
+            border: 1px solid #444;  # Add a border
+        """
+        )
         self.frame_layout = QVBoxLayout(self.frame)
         self.frame_layout.setContentsMargins(0, 0, 0, 0)
         self.frame_layout.setSpacing(0)
+
+        self.setFixedSize(320, 220)  # Increase size slightly to accommodate the border
 
         # Add custom title bar
         self.title_bar = CustomTitleBar(self)
@@ -212,7 +255,7 @@ class AppUpdateDialog(QDialog):
         self.view = QGraphicsView()
         self.view.setStyleSheet("background: transparent; border: none;")
         self.scene = QGraphicsScene(self)
-        self.scene.setSceneRect(QRectF(0, 0, 300, 200))
+        self.scene.setSceneRect(QRectF(0, 0, 250, 150))
 
         # Set the gradient background
         gradient = QLinearGradient(0, 0, 0, self.scene.height())
@@ -225,30 +268,52 @@ class AppUpdateDialog(QDialog):
         self.frame_layout.addWidget(self.view)
 
         self.content_layout = QVBoxLayout()
-        self.content_layout.setContentsMargins(20, 20, 20, 20)
-        self.content_layout.setSpacing(20)
+        self.content_layout.setContentsMargins(15, 15, 15, 15)
+        self.content_layout.setSpacing(10)
 
-        self.label = QLabel(self.tr("New version is available: ") + str(app_update_model.latest_version))
-        self.label.setStyleSheet("color: white; background-color: transparent;")
+        self.label = QLabel(self.tr("New version available:"))
+        self.label.setStyleSheet("color: white; background-color: transparent; font-size: 12px;")
         self.content_layout.addWidget(self.label)
 
-        self.version_label = QLabel(self.tr("Currently installed version: ") + git_release())
-        self.version_label.setStyleSheet("color: white; background-color: transparent;")
-        self.content_layout.addWidget(self.version_label)
+        version_layout = QHBoxLayout()
+        version_layout.setSpacing(5)
+
+        self.current_version_label = QLabel(self.tr("Current:"))
+        self.current_version_label.setStyleSheet(
+            "color: #888; background-color: transparent; font-size: 11px;"
+        )
+        version_layout.addWidget(self.current_version_label)
+
+        self.current_version = QLabel(git_release())
+        self.current_version.setStyleSheet("color: white; background-color: transparent; font-size: 11px;")
+        version_layout.addWidget(self.current_version)
+
+        version_layout.addStretch()
+
+        self.new_version_label = QLabel(self.tr("New:"))
+        self.new_version_label.setStyleSheet("color: #888; background-color: transparent; font-size: 11px;")
+        version_layout.addWidget(self.new_version_label)
+
+        self.new_version = QLabel(str(app_update_model.latest_version))
+        self.new_version.setStyleSheet("color: white; background-color: transparent; font-size: 11px;")
+        version_layout.addWidget(self.new_version)
+
+        self.content_layout.addLayout(version_layout)
 
         self.progress_bar = QProgressBar()
         self.progress_bar.setValue(0)
         self.progress_bar.setRange(0, 100)
+        self.progress_bar.setFixedHeight(6)
+        self.progress_bar.setTextVisible(False)
         self.progress_bar.setStyleSheet(
             """
             QProgressBar {
                 background-color: #3b3b3b;
-                border: 1px solid #5a5a5a;
-                border-radius: 4px;
-                color: white;
+                border: none;
+                border-radius: 3px;
             }
             QProgressBar::chunk {
-                background-color: #444444;
+                background-color: #4444C4;
                 border-radius: 3px;
             }
         """
@@ -260,16 +325,16 @@ class AppUpdateDialog(QDialog):
             """
             QPushButton {
                 background-color: #444444;
-                padding: 10px;
+                padding: 8px;
                 border: none;
-                border-radius: 10px;
+                border-radius: 5px;
                 font-family: Beausite Classic;
                 color: #ffffff;
+                font-size: 12px;
             }
             QPushButton:hover {
                 background-color: #555555;
             }
-            QPushButton:disabled {
                 background-color: #2a2a2a;
                 color: #888888;
             }
@@ -306,7 +371,7 @@ class AppUpdateDialog(QDialog):
         self.accept()  # Close the dialog
 
     def sizeHint(self):
-        return QSize(300, 200)
+        return QSize(320, 220)  # Update size hint to match new fixed size
 
 
 class CustomTitleBar(QWidget):

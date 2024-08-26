@@ -9,7 +9,7 @@ endif
 
 console:
 	$(VENV_BIN_DIR)pyinstaller --noconfirm --onedir --strip --add-data=images:images --name="Sol Reader EPUB Uploader" --paths="." --windowed src/main.py
-	./dist/Sol\ Reader\ EPUB\ Uploader/Sol\ Reader\ EPUB\ Uploader
+	./dist/Sol\ Reader\ EPUB\ Uploader/Sol\ Reader\ EPUB\ Uploader  --log-level DEBUG
 
 clean:
 	rm -rf dist
