@@ -21,4 +21,5 @@
     ],
     "python.analysis.typeCheckingMode": "off",
     "python.REPL.enableREPLSmartSend": false,
+    "python.analysis.autoFormatStrings": true,
 }
