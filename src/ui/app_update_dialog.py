@@ -2,6 +2,7 @@ import logging
 import os
 import platform
 import re
+import tempfile
 import zipfile
 
 import requests
@@ -84,7 +85,8 @@ class DownloadWorker(QObject):
 
     def run(self):
         block_size = 1024
-        zip_file_name = f"desktop-app-v{self.version}.zip"
+        temp_dir = tempfile.gettempdir()
+        zip_file_name = os.path.join(temp_dir, f"desktop-app-v{self.version}.zip")
 
         try:
             start_byte = self._get_start_byte(zip_file_name)
@@ -125,6 +127,10 @@ class DownloadWorker(QObject):
     def _extract_zip(self, zip_file_name):
         """Extract the contents of the zip file and return the path to the executable."""
         try:
+            temp_dir = tempfile.gettempdir()
+            extract_dir = os.path.join(temp_dir, f"desktop-app-v{self.version}")
+            os.makedirs(extract_dir, exist_ok=True)
+
             with zipfile.ZipFile(zip_file_name, "r") as zip_ref:
                 file_list = zip_ref.namelist()
 
@@ -135,18 +141,18 @@ class DownloadWorker(QObject):
                 if app_dir:
                     # Extract the entire .app directory
                     app_name = app_dir.rstrip("/")
-                    zip_ref.extractall()
-                    executable_path = app_name
+                    zip_ref.extractall(extract_dir)
+                    executable_path = os.path.join(extract_dir, app_name)
                 elif exe_file:
                     # Extract only the .exe file
-                    zip_ref.extract(exe_file)
-                    executable_path = exe_file
+                    zip_ref.extract(exe_file, extract_dir)
+                    executable_path = os.path.join(extract_dir, exe_file)
                 else:
                     logger.error(f"No .app directory or .exe file found in zip: {file_list}")
                     return None
 
-                os.remove(zip_file_name)  # Remove the zip file after extraction
-                return os.path.abspath(executable_path)
+            os.remove(zip_file_name)  # Remove the zip file after extraction
+            return os.path.abspath(executable_path)
         except Exception as e:
             logger.error(f"Error extracting zip file: {e}")
             return None
@@ -221,9 +227,10 @@ class AppUpdateModel(QObject):
 
 
 class AppUpdateDialog(QDialog):
-    def __init__(self, app_update_model: AppUpdateModel, parent=None):
+    def __init__(self, app_update_model: AppUpdateModel, app_model, parent=None):
         super().__init__(parent)
         self.app_update_model = app_update_model
+        self.app_model = app_model
         self.setWindowTitle(self.tr("App Update Available"))
         self.setWindowFlags(Qt.WindowType.FramelessWindowHint)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
@@ -367,7 +374,7 @@ class AppUpdateDialog(QDialog):
             return
 
         logger.info(f"Download completed: {executable_file_path}")
-        switch_to_new_executable(executable_file_path)
+        switch_to_new_executable(executable_file_path, self.app_model)
         self.accept()  # Close the dialog
 
     def sizeHint(self):

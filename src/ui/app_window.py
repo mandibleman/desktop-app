@@ -552,7 +552,7 @@ class MainWindow(QWidget):
     def on_update_available(self, latest_version, desktop_app_url):
         logger.info(f"Update available: {latest_version} Desktop App: {desktop_app_url}")
         if not is_python_executable():
-            self.app_update_dialog = AppUpdateDialog(self.app_update_model)
+            self.app_update_dialog = AppUpdateDialog(self.app_update_model, self.app_model)
             self.app_update_dialog.show()
         else:
             logger.info("Not updating because not a Python executable: skipping update dialog")

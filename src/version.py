@@ -9,9 +9,17 @@ logger = logging.getLogger(__name__)
 def find_git_release_file(start_path: str) -> str:
     current_path = start_path
     while True:
-        file_path = os.path.join(current_path, "build", "git_release.txt")
+        # Check in the current directory
+        file_path = os.path.join(current_path, "git_release.txt")
         if os.path.exists(file_path):
             return file_path
+
+        # Check in the build/ subdirectory
+        build_file_path = os.path.join(current_path, "build", "git_release.txt")
+        if os.path.exists(build_file_path):
+            return build_file_path
+
+        # Move to the parent directory
         parent_path = os.path.dirname(current_path)
         if parent_path == current_path:  # Reached root directory
             return ""
