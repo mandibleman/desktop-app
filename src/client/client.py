@@ -110,12 +110,13 @@ class Client(QObject):
                     break
 
                 if self.state == ClientState.State.CONNECTED:
-                    # Ping periodically every 10s but only if mirroring is not enabled
-                    if not self.mirroring:
-                        success = self.get_connect()
-                        if not success:
-                            logger.error("Failed to ping device")
-                            self.stop()
+                    pass
+                    # # Ping periodically every 10s but only if mirroring is not enabled
+                    # if not self.mirroring:
+                    #     success = self.get_connect()
+                    #     if not success:
+                    #         logger.error("Failed to ping device")
+                    #         self.stop()
                 elif self.state in [ClientState.State.DISCONNECTED, ClientState.State.NOT_FOUND]:
                     self.start()
 
