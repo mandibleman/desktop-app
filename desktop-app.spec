@@ -57,6 +57,7 @@ a = Analysis(
             "esptool/targets/stub_flasher/",
         ),
         (os.path.join(espefuse_dir, "efuse_defs/esp32s3.yaml"), "espefuse/efuse_defs/"),
+        ("src/logging_config.py", "src"),
     ],
     hiddenimports=[],
     hookspath=[],
