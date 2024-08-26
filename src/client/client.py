@@ -110,12 +110,13 @@ class Client(QObject):
                     break
 
                 if self.state == ClientState.State.CONNECTED:
-                    # Ping periodically every 10s but only if mirroring is not enabled
-                    if not self.mirroring:
-                        success = self.get_connect()
-                        if not success:
-                            logger.error("Failed to ping device")
-                            self.stop()
+                    pass
+                    # # Ping periodically every 10s but only if mirroring is not enabled
+                    # if not self.mirroring:
+                    #     success = self.get_connect()
+                    #     if not success:
+                    #         logger.error("Failed to ping device")
+                    #         self.stop()
                 elif self.state in [ClientState.State.DISCONNECTED, ClientState.State.NOT_FOUND]:
                     self.start()
 
@@ -417,7 +418,7 @@ class Client(QObject):
         # Seek back to the beginning of the file
         file.seek(0)
 
-        resp = self.commander.write_with_ack(f"FILE PUT {file_type} {file_size} {sha256_digest}", timeout=3)
+        resp = self.commander.write_with_ack(f"FILE PUT {file_type} {file_size} {sha256_digest}", timeout=10)
         if resp is False:
             logger.error("Failed to get FILE PUT ack")
             return False
