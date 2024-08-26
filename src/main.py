@@ -4,9 +4,10 @@ import sys
 
 from PySide6.QtWidgets import QApplication
 
+from src.log import setup_logging
 from src.ui.app_window import AppModel, MainWindow
 
-logger = logging.getLogger(__name__)
+logger = setup_logging()
 
 
 def main():
@@ -15,12 +16,12 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--debug", action="store_true", help="Enable debug mode")
     parser.add_argument("--port", type=str, help="Override serial port to connect to")
-    parser.add_argument("--log-level", choices=log_levels, default="WARNING", help="Set the log level")
+    parser.add_argument(
+        "--log-level", choices=log_levels, default="WARNING", help="Set the log level", type=str.upper
+    )
     args = parser.parse_args()
 
-    logging.basicConfig(
-        level=getattr(logging, args.log_level), format="%(asctime)s - %(levelname)s - %(message)s"
-    )
+    logging.getLogger().setLevel(level=args.log_level)
 
     app_model = AppModel(port_override=args.port)
     if args.debug:
