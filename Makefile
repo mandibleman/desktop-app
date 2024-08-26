@@ -2,18 +2,17 @@ PHONY: run
 
 # On windows use venv\Scripts instead of venv/bin
 ifeq ($(OS),Windows_NT)
-	VENV_BIN_DIR = venv/Scripts/
+VENV_BIN_DIR := venv/Scripts/
 else
-	VENV_BIN_DIR = venv/bin/
+VENV_BIN_DIR := $(shell if [ -d venv/bin ]; then echo "venv/bin/"; else echo ""; fi)
 endif
 
-# Check if VENV_BIN_DIR exists, if not, just clear it
-ifeq ("$(wildcard $(VENV_BIN_DIR))","")
-	VENV_BIN_DIR =
-endif
+req:
+	$(VENV_BIN_DIR)pip install -r requirements.txt
+	$(VENV_BIN_DIR)pip install -r requirements_tools.txt
 
 run:
-	python -m src.main
+	$(VENV_BIN_DIR)python -m src.main
 
 bundle:
 	$(VENV_BIN_DIR)pyinstaller desktop-app.spec
