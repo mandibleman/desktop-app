@@ -29,6 +29,6 @@ if __name__ == "__main__":
 
     app = QApplication(sys.argv)
     app_model = AppModel(port_override=args.port)
-    window = MainWindow(app_model)
+    window = MainWindow(app_model, log_file_path)
     window.show()
     sys.exit(app.exec())

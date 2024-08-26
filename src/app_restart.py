@@ -49,7 +49,7 @@ def copy_executable_to_directory(executable_path, target_directory_path):
     logger.info(f"Copied {executable_path} to {target_path}")
 
 
-def switch_to_new_executable(executable_file_path: str, app_model):
+def switch_to_new_executable(executable_file_path: str, app_model, log_file_path: str):
     logger.info(f"Switching to new executable: {executable_file_path}")
     current_executable_path = sys.executable
     current_app_path = os.path.dirname(current_executable_path)
@@ -57,25 +57,29 @@ def switch_to_new_executable(executable_file_path: str, app_model):
     if current_app_path.endswith(".app/Contents/MacOS"):
         current_app_path = os.path.dirname(os.path.dirname(current_app_path))
         logger.info(f"Current app path: {current_app_path}")
-    archive_directory_path = os.path.join(os.path.dirname(current_app_path), "sol-archive")
+    archive_directory_path = os.path.dirname(log_file_path)
     logger.info(f"Archive directory path: {archive_directory_path}")
 
     # Create a temporary script to handle the file replacement and restart
-    temp_script = create_temp_update_script(current_app_path, executable_file_path, archive_directory_path)
+    temp_script = create_temp_update_script(
+        current_app_path, executable_file_path, archive_directory_path, log_file_path
+    )
 
     # Execute the temporary script and shutdown the current process
     logger.info(f"Executing temporary update script: {temp_script}")
-    log_file = os.path.join(archive_directory_path, "update_log.txt")
     # Make script executable
     os.chmod(temp_script, 0o755)
-    logger.info(f"Executing: {temp_script} {log_file} {sys.argv[1:]}")
-    subprocess.Popen([temp_script, log_file] + sys.argv[1:])
+    logger.info(f"Executing: {temp_script} {sys.argv[1:]}")
+    subprocess.Popen([temp_script] + sys.argv[1:])
     logger.info("Shutting down current process")
     app_model.shutdown()
     sys.exit(0)
 
 
-def create_temp_update_script(current_app_path, new_executable_path, archive_directory_path):
+def create_temp_update_script(current_app_path, new_executable_path, archive_directory_path, log_file_path):
+    # Use the directory of log_file_path, but with "update.log" as the filename
+    update_log_path = os.path.join(os.path.dirname(log_file_path), "update.log")
+
     script_content = f"""#!/usr/bin/env python3
 
 import os
@@ -95,14 +99,10 @@ def setup_logging(log_file):
     )
     return logging.getLogger(__name__)
 
-if len(sys.argv) < 2:
-    print("Usage: python temp_update_script.py <log_file> [app arguments...]")
-    sys.exit(1)
-
-log_file = sys.argv[1]
+log_file = "{update_log_path}"
 logger = setup_logging(log_file)
-# Remove the script name and log file from the arguments
-app_args = sys.argv[2:]
+# Remove the script name from the arguments
+app_args = sys.argv[1:]
 
 logger.info("Starting update process")
 logger.info(f"Current app path: {current_app_path}")

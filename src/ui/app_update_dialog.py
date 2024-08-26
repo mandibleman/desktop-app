@@ -2,7 +2,8 @@ import logging
 import os
 import platform
 import re
-import tempfile
+import shutil
+import stat
 import zipfile
 
 import requests
@@ -76,17 +77,18 @@ class DownloadWorker(QObject):
     downloadProgress = Signal(int)
     downloadComplete = Signal(str)
 
-    def __init__(self, version: str, desktop_app_url: str):
+    def __init__(self, version: str, desktop_app_url: str, log_file_path: str):
         super().__init__()
         self.version = version
         self.desktop_app_url = desktop_app_url
+        self.log_file_path = log_file_path
         self.is_mac = platform.system() == "Darwin"
         self.is_windows = platform.system() == "Windows"
 
     def run(self):
         block_size = 1024
-        temp_dir = tempfile.gettempdir()
-        zip_file_name = os.path.join(temp_dir, f"desktop-app-v{self.version}.zip")
+        download_dir = os.path.dirname(self.log_file_path)
+        zip_file_name = os.path.join(download_dir, f"desktop-app-v{self.version}.zip")
 
         try:
             start_byte = self._get_start_byte(zip_file_name)
@@ -125,10 +127,8 @@ class DownloadWorker(QObject):
         return 0
 
     def _extract_zip(self, zip_file_name):
-        """Extract the contents of the zip file and return the path to the executable."""
         try:
-            temp_dir = tempfile.gettempdir()
-            extract_dir = os.path.join(temp_dir, f"desktop-app-v{self.version}")
+            extract_dir = os.path.join(os.path.dirname(self.log_file_path), f"desktop-app-v{self.version}")
             os.makedirs(extract_dir, exist_ok=True)
 
             with zipfile.ZipFile(zip_file_name, "r") as zip_ref:
@@ -141,20 +141,84 @@ class DownloadWorker(QObject):
                 if app_dir:
                     # Extract the entire .app directory
                     app_name = app_dir.rstrip("/")
-                    zip_ref.extractall(extract_dir)
+                    for file in file_list:
+                        if file.startswith(app_dir):
+                            info = zip_ref.getinfo(file)
+                            target_path = os.path.join(extract_dir, file)
+
+                            # Ensure the parent directory exists
+                            parent_dir = os.path.dirname(target_path)
+                            os.makedirs(parent_dir, exist_ok=True)
+
+                            # Check if it's a symlink
+                            if info.external_attr & 0xA0000000 == 0xA0000000:
+                                # It's a symlink, read the link target
+                                with zip_ref.open(file) as link_file:
+                                    link_target = link_file.read().decode("utf-8")
+
+                                # Remove existing symlink or file
+                                if os.path.exists(target_path) or os.path.islink(target_path):
+                                    os.remove(target_path)
+
+                                # Create the symlink
+                                os.symlink(link_target, target_path)
+                            else:
+                                # Regular file, extract normally
+                                zip_ref.extract(file, extract_dir)
+
+                            # Preserve original permissions and attributes
+                            unix_attributes = info.external_attr >> 16
+                            if unix_attributes:
+                                try:
+                                    if not os.path.islink(target_path):
+                                        os.chmod(target_path, unix_attributes)
+                                except OSError as e:
+                                    logger.warning(f"Failed to set permissions for {target_path}: {e}")
+
                     executable_path = os.path.join(extract_dir, app_name)
+
+                    # Set the bundle bit for the .app directory
+                    if self.is_mac:
+                        import subprocess
+
+                        try:
+                            subprocess.run(["xattr", "-cr", executable_path], check=True)
+                            subprocess.run(
+                                ["codesign", "--force", "--deep", "--sign", "-", executable_path], check=True
+                            )
+                        except subprocess.CalledProcessError as e:
+                            logger.error(f"Failed to set bundle bit or codesign: {e}")
+
+                    # Set permissions for the entire .app directory
+                    for root, dirs, files in os.walk(executable_path):
+                        for d in dirs:
+                            try:
+                                os.chmod(os.path.join(root, d), 0o755)
+                            except OSError as e:
+                                logger.warning(
+                                    f"Failed to set permissions for directory {os.path.join(root, d)}: {e}"
+                                )
+                        for f in files:
+                            try:
+                                os.chmod(os.path.join(root, f), 0o755)
+                            except OSError as e:
+                                logger.warning(
+                                    f"Failed to set permissions for file {os.path.join(root, f)}: {e}"
+                                )
+
                 elif exe_file:
                     # Extract only the .exe file
                     zip_ref.extract(exe_file, extract_dir)
                     executable_path = os.path.join(extract_dir, exe_file)
+                    # Set executable permissions for Windows
+                    os.chmod(executable_path, stat.S_IRUSR | stat.S_IWUSR | stat.S_IXUSR)
                 else:
                     logger.error(f"No .app directory or .exe file found in zip: {file_list}")
                     return None
 
-            os.remove(zip_file_name)  # Remove the zip file after extraction
             return os.path.abspath(executable_path)
         except Exception as e:
-            logger.error(f"Error extracting zip file: {e}")
+            logger.error(f"Error extracting zip file: {e}", exc_info=True)
             return None
 
 
@@ -165,8 +229,9 @@ class AppUpdateModel(QObject):
     latest_version = 0
     desktop_app_url = ""
 
-    def __init__(self, parent=None):
+    def __init__(self, log_file_path: str, parent=None):
         super().__init__(parent)
+        self.log_file_path = log_file_path
         self.download_thread = None
         self.download_worker = None
         self.update_check_thread = None
@@ -207,14 +272,12 @@ class AppUpdateModel(QObject):
             self.download_thread.wait()
 
         self.download_thread = QThread()
-        self.download_worker = DownloadWorker(self.latest_version, self.desktop_app_url)
+        self.download_worker = DownloadWorker(self.latest_version, self.desktop_app_url, self.log_file_path)
         self.download_worker.moveToThread(self.download_thread)
 
         self.download_worker.downloadProgress.connect(self.on_download_progress)
         self.download_worker.downloadComplete.connect(self.on_download_complete)
-        self.download_worker.downloadComplete.connect(
-            self.download_thread.quit
-        )  # Ensure thread quits after completion
+        self.download_worker.downloadComplete.connect(self.download_thread.quit)
 
         self.download_thread.started.connect(self.download_worker.run)
         self.download_thread.start()
@@ -227,13 +290,15 @@ class AppUpdateModel(QObject):
 
 
 class AppUpdateDialog(QDialog):
-    def __init__(self, app_update_model: AppUpdateModel, app_model, parent=None):
+    def __init__(self, app_update_model: AppUpdateModel, app_model, log_file_path: str, parent=None):
         super().__init__(parent)
         self.app_update_model = app_update_model
         self.app_model = app_model
         self.setWindowTitle(self.tr("App Update Available"))
         self.setWindowFlags(Qt.WindowType.FramelessWindowHint)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+
+        self.log_file_path = log_file_path
 
         self.main_layout = QVBoxLayout(self)
         self.main_layout.setContentsMargins(10, 10, 10, 10)  # Add margins for the border
@@ -373,8 +438,8 @@ class AppUpdateDialog(QDialog):
             self.accept()
             return
 
-        logger.info(f"Download completed: {executable_file_path}")
-        switch_to_new_executable(executable_file_path, self.app_model)
+        logger.info(f"Download completed: {executable_file_path} {self.app_model}")
+        switch_to_new_executable(executable_file_path, self.app_model, self.log_file_path)
         self.accept()  # Close the dialog
 
     def sizeHint(self):

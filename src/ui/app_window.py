@@ -522,9 +522,10 @@ class ThreadWorker(QObject):
 
 
 class MainWindow(QWidget):
-    def __init__(self, app_model: AppModel):
+    def __init__(self, app_model: AppModel, log_file_path: str):
         super().__init__()
         self.app_model = app_model
+        self.log_file_path = log_file_path
         self.default_width = 300
         self.default_height = 400
         self.debug_buttons_height = 120
@@ -545,14 +546,16 @@ class MainWindow(QWidget):
 
         self.init_ui()
 
-        self.app_update_model = AppUpdateModel()
+        self.app_update_model = AppUpdateModel(log_file_path)
         self.app_update_model.start_check_for_updates()
         self.app_update_model.updateAvailable.connect(self.on_update_available)
 
     def on_update_available(self, latest_version, desktop_app_url):
         logger.info(f"Update available: {latest_version} Desktop App: {desktop_app_url}")
-        if not is_python_executable():
-            self.app_update_dialog = AppUpdateDialog(self.app_update_model, self.app_model)
+        if not is_python_executable() or True:
+            self.app_update_dialog = AppUpdateDialog(
+                self.app_update_model, self.app_model, self.log_file_path
+            )
             self.app_update_dialog.show()
         else:
             logger.info("Not updating because not a Python executable: skipping update dialog")
