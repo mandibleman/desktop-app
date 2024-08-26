@@ -1,5 +1,6 @@
 import argparse
 import logging
+import signal
 import sys
 
 from PySide6.QtWidgets import QApplication
@@ -22,6 +23,10 @@ def main():
     args = parser.parse_args()
 
     logging.getLogger().setLevel(level=args.log_level)
+
+    # This makes it so that CTRL+C will kill the program. Not sure why this isn't the default behavior.
+    # See also: https://stackoverflow.com/a/5160720/163827
+    signal.signal(signal.SIGINT, signal.SIG_DFL)
 
     app_model = AppModel(port_override=args.port)
     if args.debug:
