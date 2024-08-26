@@ -15,7 +15,7 @@ run:
 	$(VENV_BIN_DIR)python -m src.main
 
 bundle:
-	$(VENV_BIN_DIR)pyinstaller desktop-app.spec
+	$(VENV_BIN_DIR)pyinstaller desktop-app.spec --noconfirm
 
 lint:
 	$(VENV_BIN_DIR)isort --profile black --skip venv --skip build --skip dist --skip lib .
