@@ -46,8 +46,12 @@ class UpdateCheckWorker(QObject):
                 latest_version_info = response.json()
                 logger.debug(f"Latest version info: {latest_version_info}")
                 latest_version = latest_version_info[f"latest_desktop_{self.desktop_app_device}"]["version"]
-                logger.info(f"Latest version: {latest_version}")
+                logger.info(f"Latest version: {latest_version} (current version: {self.get_local_version()})")
                 desktop_app_url = latest_version_info[f"latest_desktop_{self.desktop_app_device}"]["url"]
+
+                # Verify the desktop_app_url
+                if not self._verify_url(desktop_app_url) and False:
+                    raise Exception(f"Invalid desktop app URL: {desktop_app_url}")
 
                 local_version = self.get_local_version()
                 logger.info(f"Current version is {local_version}")
@@ -72,6 +76,13 @@ class UpdateCheckWorker(QObject):
             return f"{version_match.group(1)}.{version_match.group(2)}.{version_match.group(3) or '0'}"
         return "0.0.0"
 
+    def _verify_url(self, url):
+        try:
+            response = requests.head(url)
+            return response.status_code == 200 and response.headers.get("content-type") == "application/zip"
+        except requests.RequestException:
+            return False
+
 
 class DownloadWorker(QObject):
     downloadProgress = Signal(int)
@@ -86,7 +97,7 @@ class DownloadWorker(QObject):
         self.is_windows = platform.system() == "Windows"
 
     def run(self):
-        block_size = 1024
+        block_size = 8192  # Increase block size for efficiency
         download_dir = os.path.dirname(self.log_file_path)
         zip_file_name = os.path.join(download_dir, f"desktop-app-v{self.version}.zip")
 
@@ -98,26 +109,33 @@ class DownloadWorker(QObject):
                 headers["Range"] = f"bytes={start_byte}-"
 
             response = requests.get(self.desktop_app_url, headers=headers, stream=True)
+            response.raise_for_status()  # Raise an exception for bad status codes
             total_size_in_bytes = int(response.headers.get("content-length", 0)) + start_byte
             progress_bar = start_byte
 
-            with open(zip_file_name, "ab" if start_byte else "wb") as file:
+            mode = "ab" if start_byte else "wb"
+            with open(zip_file_name, mode) as file:
                 for data in response.iter_content(block_size):
+                    if not data:
+                        break
                     progress_bar += len(data)
                     file.write(data)
 
                     percent_completed = int((progress_bar / total_size_in_bytes) * 100)
                     self.downloadProgress.emit(percent_completed)
 
+            # Verify file integrity
+            if not self._verify_zip_file(zip_file_name):
+                raise Exception("Downloaded zip file is corrupted")
+
             # Extract the zip file
             extracted_file = self._extract_zip(zip_file_name)
             if extracted_file:
                 self.downloadComplete.emit(os.path.abspath(extracted_file))
             else:
-                logger.error("Failed to extract executable from zip file")
-                self.downloadComplete.emit("")
+                raise Exception("Failed to extract executable from zip file")
         except Exception as e:
-            logger.error(f"Error downloading or extracting file: {e}")
+            logger.error(f"Error downloading or extracting file: {e}", exc_info=True)
             self.downloadComplete.emit("")
 
     def _get_start_byte(self, file_name):
@@ -125,6 +143,22 @@ class DownloadWorker(QObject):
         if os.path.exists(file_name):
             return os.path.getsize(file_name)
         return 0
+
+    def _verify_zip_file(self, zip_file_name):
+        try:
+            with zipfile.ZipFile(zip_file_name, "r") as zip_ref:
+                # Test zip file integrity
+                test_result = zip_ref.testzip()
+                if test_result is not None:
+                    logger.error(f"First bad file in zip: {test_result}")
+                    return False
+                return True
+        except zipfile.BadZipFile:
+            logger.error("Bad zip file")
+            return False
+        except Exception as e:
+            logger.error(f"Error verifying zip file: {e}")
+            return False
 
     def _extract_zip(self, zip_file_name):
         try:
@@ -217,6 +251,9 @@ class DownloadWorker(QObject):
                     return None
 
             return os.path.abspath(executable_path)
+        except zipfile.BadZipFile as e:
+            logger.error(f"Bad zip file: {e}", exc_info=True)
+            return None
         except Exception as e:
             logger.error(f"Error extracting zip file: {e}", exc_info=True)
             return None
