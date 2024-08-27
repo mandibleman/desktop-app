@@ -1,6 +1,8 @@
-import argparse
 import logging
 import os
+import platform
+import shutil
+import subprocess
 import sys
 from enum import Enum
 from typing import Optional
@@ -41,6 +43,7 @@ from PySide6.QtWidgets import (
     QGraphicsView,
     QHBoxLayout,
     QLabel,
+    QMessageBox,
     QProgressBar,
     QPushButton,
     QStackedWidget,
@@ -550,6 +553,8 @@ class MainWindow(QWidget):
         self.app_update_model.start_check_for_updates()
         self.app_update_model.updateAvailable.connect(self.on_update_available)
 
+        self.check_application_location()
+
     def on_update_available(self, latest_version, desktop_app_url):
         logger.info(f"Update available: {latest_version} Desktop App: {desktop_app_url}")
         if not is_python_executable() or True:
@@ -791,3 +796,50 @@ class MainWindow(QWidget):
 
     def closeEvent(self, event):
         self.app_model.shutdown()
+
+    def check_application_location(self):
+        if platform.system() == "Darwin":  # Check if running on macOS
+            # Get the path to the .app bundle
+            current_path = QApplication.instance().applicationDirPath()
+            # Navigate up to the .app directory
+            while not current_path.endswith(".app"):
+                current_path = os.path.dirname(current_path)
+
+            applications_path = "/Applications"
+
+            if not current_path.startswith(applications_path):
+                msg = QMessageBox()
+                msg.setIcon(QMessageBox.Icon.Information)
+                msg.setText("This application is not in the Applications folder.")
+                msg.setInformativeText("Would you like to move it there now?")
+                msg.setWindowTitle("Application Location")
+                msg.setStandardButtons(QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
+
+                if msg.exec() == QMessageBox.StandardButton.Yes:
+                    try:
+                        app_name = os.path.basename(current_path)
+                        new_path = os.path.join(applications_path, app_name)
+
+                        if os.path.exists(new_path):
+                            shutil.rmtree(new_path)  # Remove existing app if it exists
+
+                        shutil.move(current_path, new_path)
+
+                        QMessageBox.information(
+                            self,
+                            "Success",
+                            "The application has been moved to the Applications folder. It will now restart.",
+                        )
+
+                        # Graceful shutdown
+                        self.app_model.shutdown()
+
+                        # Launch the new app
+                        subprocess.Popen(["open", new_path])
+
+                        # Exit the current app
+                        sys.exit(0)
+
+                    except Exception as e:
+                        QMessageBox.warning(self, "Error", f"Failed to move the application: {str(e)}")
+                        logger.error(f"Failed to move application: {e}", exc_info=True)
