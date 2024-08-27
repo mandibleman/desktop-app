@@ -60,7 +60,9 @@ def process_and_transfer_epub(file_path: str, client: Client) -> str:
 
     file_size = len(file_content)
 
-    device_info = client.get_device_info()
+    device_info_future = client.get_device_info()
+    device_info = device_info_future.result(timeout=10)
+
     if device_info is None or "FREE_SPACE" not in device_info:
         return "Error: Failed to get device info."
 
@@ -79,7 +81,9 @@ def process_and_transfer_epub(file_path: str, client: Client) -> str:
     success = False
     with open(json_path, "rb") as json_file:
         with open(epub_path, "rb") as epub_file:
-            success = client.transfer_book(book_id, json_file, epub_file)
+            transfer_book_future = client.transfer_book(book_id, json_file, epub_file)
+            success = transfer_book_future.result()
+
     os.remove(json_path)
     os.remove(epub_path)
 

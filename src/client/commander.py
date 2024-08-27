@@ -38,22 +38,33 @@ class Commander:
 
     def stop(self):
         self.running.clear()
+        self.ser.close()
         if self.reading_thread:
             self.reading_thread.join()
 
     def _read_serial_loop(self):
         while self.running.is_set() and self.ser is not None and self.ser.is_open:
             try:
-                line = self.ser.readline().decode().strip()
+                raw = self.ser.readline()
+                line = raw.decode().strip()
             except (serial.SerialException, TypeError):
                 logger.debug("Serial port disconnected")
-                self.ser.close()
+                try:
+                    # May already be closed
+                    self.ser.close()
+                except:
+                    pass
                 self.ser = None
                 break
+            except UnicodeDecodeError as e:
+                logger.error(f"Commander decode error: {e}")
+                logger.error(f"Bytes: {raw}")
+                continue
             if line:
                 if self.is_awaiting_response.is_set():
                     logger.debug(f"Client <-: {line} (buffered)")
                     self.read_buffer.put(line)
+                    self.is_awaiting_response.clear()
                     self.continue_running.wait()
                 elif self.async_message_callback:
                     logger.debug(f"Client <-: {line} (async)")
@@ -84,12 +95,11 @@ class Commander:
             logger.warn("Timed out waiting for response")
             return ""
 
-    def await_response(self, timeout=0.2) -> str:
+    def await_response(self, timeout=1) -> str:
         if self.ser is None or not self.ser.is_open:
             return ""
         self.is_awaiting_response.set()
         resp = self._await_response(timeout=timeout)
-        self.is_awaiting_response.clear()
         return resp
 
     def write(self, command):
@@ -99,7 +109,7 @@ class Commander:
         out = (command + "\n").encode()
         self.ser.write(out)
 
-    def write_with_response(self, command, timeout=0.2, pause_after=False) -> Optional[str]:
+    def write_with_response(self, command, timeout=1, pause_after=False) -> Optional[str]:
         if self.ser is None or not self.ser.is_open:
             logger.warn(f"Serial port not open, can't write {command}")
             return None
@@ -110,14 +120,13 @@ class Commander:
                 self.continue_running.clear()
             self.write(command)
             resp = self._await_response(timeout=timeout)
-            self.is_awaiting_response.clear()
             if not resp.lower().startswith(command.split(" ")[0].lower()):
                 logger.warn(f"Unexpected response to command '{command}': '{resp}'")
                 self.continue_running.set()
                 return None
             return resp[len(command) + 1 :]
 
-    def write_with_ack(self, command, timeout=0.2, pause_after=False) -> bool:
+    def write_with_ack(self, command, timeout=1, pause_after=False) -> bool:
         resp = self.write_with_response(command, timeout=timeout, pause_after=pause_after)
         return resp == ""
 

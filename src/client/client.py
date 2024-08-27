@@ -1,15 +1,17 @@
 import hashlib
+import inspect
 import logging
 import os
 import threading
 import time
+from concurrent.futures import Future
 from dataclasses import dataclass
 from enum import Enum
 from io import FileIO
 from typing import Optional
 
 import serial
-from PySide6.QtCore import QObject, Signal, Slot
+from PySide6.QtCore import QObject, Qt, QThread, QTimer, Signal, Slot
 
 from src.assets import resource_path
 from src.client import firmware
@@ -42,6 +44,8 @@ class Client(QObject):
     state = ClientState.State.DISCONNECTED
     update_state = Signal(ClientState)
     update_mirror_bytes = Signal(bytes)
+    # Queue for work to be done on Client's thread
+    command_queue = Signal(object)
 
     ser: serial.Serial = None
     baudrate: int = 115200
@@ -52,9 +56,9 @@ class Client(QObject):
     commander: Commander = None
     port_override: Optional[str] = None
     running = threading.Event()
-    condition = threading.Condition()
     mirroring = False
-    command_lock = threading.Lock()
+    ping_timer: QTimer = None
+    last_connect_time = 0
 
     def __init__(self, port_override: Optional[str] = None):
         super().__init__()
@@ -63,7 +67,20 @@ class Client(QObject):
         )
         self.port_override = port_override
 
+        self.command_queue.connect(self._do_command, Qt.QueuedConnection)
+        self.update_state.connect(self._state_updated, Qt.QueuedConnection)
+
+    def _check_thread(self):
+        if self.thread() != QThread.currentThread():
+            func_name = inspect.currentframe().f_back.f_code.co_name
+            logger.error(
+                f"{func_name} called from {QThread.currentThread()} (should have been called from {self.thread()})"
+            )
+
+    @Slot()
     def start(self):
+        self._check_thread()
+        self.last_connect_time = time.time()
         self.ser = None
         self._set_state(ClientState.State.SEARCHING)
         if self.port_override is None:
@@ -90,55 +107,102 @@ class Client(QObject):
 
         self.commander.start(self.ser)
 
-        if self.connected():
+        if self.ser is not None and self.ser.is_open:
             self._set_state(ClientState.State.CONNECTED)
         else:
             self._set_state(ClientState.State.NOT_FOUND)
 
+    @Slot(object)
+    def _do_command(self, func: callable):
+        self._check_thread()
+        func()
+
     @Slot()
-    def run(self):
-        self.running.set()
-        self.start()
+    def _ping(self):
+        self._check_thread()
+        if self.state == ClientState.State.CONNECTED and not self.mirroring:
+            success = self.get_connect()
+            if not success:
+                logger.error("Failed to ping device")
+                self.stop()
 
-        while self.running.is_set():
-            with self.condition:
-                # Wait for up to 10s or until there's a state change
-                if self.state.connected():
-                    self.condition.wait(timeout=10)
+    @Slot(ClientState.State)
+    def _state_updated(self, state: ClientState):
+        self._check_thread()
+        if state.state == ClientState.State.CONNECTED:
+            logger.info("Starting timer")
+            if self.ping_timer is None:
+                self.ping_timer = QTimer(self)
+                self.ping_timer.timeout.connect(self._ping)
+            self.ping_timer.start(10000)
+        elif state.state in [ClientState.State.DISCONNECTED, ClientState.State.NOT_FOUND]:
+            time_since_connect = time.time() - self.last_connect_time
+            if time_since_connect > 2:
+                logger.debug(f"Restarting client after {time_since_connect} seconds")
+                self.start()
+            else:
+                QTimer.singleShot(2000, self.start)
 
-                if not self.running.is_set():
-                    break
+    def _set_state(self, state: ClientState.State):
+        if state == self.state:
+            logger.debug(f"Ignoring state change {state}")
+            return
+        logger.debug(f"Client state: {state}")
+        self.state = state
+        self.update_state.emit(ClientState(state=state))
 
-                if self.state == ClientState.State.CONNECTED:
-                    pass
-                    # # Ping periodically every 10s but only if mirroring is not enabled
-                    # if not self.mirroring:
-                    #     success = self.get_connect()
-                    #     if not success:
-                    #         logger.error("Failed to ping device")
-                    #         self.stop()
-                elif self.state in [ClientState.State.DISCONNECTED, ClientState.State.NOT_FOUND]:
-                    self.start()
+    def _handle_async_message(self, message: str):
+        """Handle messages that are not responses to commands."""
+        if message.startswith("FRAME"):
+            size = int(message.split(" ")[1])
+            bytes = self.ser.read(size)
+            # Log the first 10 bytes and last 10 bytes
+            logger.debug(f"Received {size} byte frame buffer: {bytes[:10]} {bytes[-10:]}")
+            logger.info(f"Received {len(bytes)} byte frame buffer")
+            self.update_mirror_bytes.emit(bytes)
 
-        logger.debug("Exiting Client thread")
-        # Kill the thread
-        self.thread().exit()
+    def _run_on_client_thread(func):
+        """Decorator to run a function in the client thread and return a future with its return value"""
+        from functools import wraps
 
+        @wraps(func)
+        def wrapper(self, *args, **kwargs):
+            future = Future()
+
+            if self.state != ClientState.State.CONNECTED:
+                logger.error("Client is not connected")
+                future.set_result(None)
+                return future
+
+            def thing_to_do():
+                result = func(self, *args, **kwargs)
+                future.set_result(result)
+
+            if QThread.currentThread() != self.thread():
+                self.command_queue.emit(thing_to_do)
+                # There's not a way I could find to use `invokeMethod` and pass a function/partial/callable
+                # otherwise IMO that'd be a little cleaner (less plumbing)
+                # QMetaObject.invokeMethod(self, self.run_the_thing.__name__, Q_ARG(callable, thing_to_do))
+            else:
+                # Already in the thread, just do the thing
+                thing_to_do()
+            return future
+
+        return wrapper
+
+    @_run_on_client_thread
     def stop(self, shutdown=False):
+        self._check_thread()
         self.commander.stop()
+        if self.ping_timer is not None:
+            self.ping_timer.stop()
         if self.ser is not None:
             self.ser.close()
-        self._set_state(ClientState.State.DISCONNECTED)
         if shutdown:
             self.running.clear()
+        self._set_state(ClientState.State.DISCONNECTED)
 
-    def connected(self):
-        if self.ser is not None and self.ser.is_open:
-            return True
-        else:
-            return False
-
-    @Slot()
+    @_run_on_client_thread
     def update_firmware(self) -> bool:
         logger.info("Updating Firmware")
         self._set_state(ClientState.State.UPDATING_FIRMWARE)
@@ -171,41 +235,7 @@ class Client(QObject):
             check_version=True,
         )
 
-    @Slot(ClientState.State)
-    def _set_state(self, state: ClientState.State):
-        if state == self.state:
-            logger.debug(f"Ignoring state change {state}")
-            return
-        logger.debug(f"Client state: {state}")
-        self.state = state
-        self.update_state.emit(ClientState(state=state))
-        with self.condition:
-            self.condition.notify_all()
-
-    def _command_lock(func):
-        from functools import wraps
-
-        @wraps(func)
-        def wrapper(self, *args, **kwargs):
-            with self.command_lock:
-                if self.state != ClientState.State.CONNECTED:
-                    logger.error("Client is not connected")
-                    return False
-
-                return func(self, *args, **kwargs)
-
-        return wrapper
-
-    @_command_lock
-    def _handle_async_message(self, message: str):
-        """Handle messages that are not responses to commands. NOTE: this should not write back to the serial port or you will get timeouts."""
-        if message.startswith("FRAME"):
-            size = int(message.split(" ")[1])
-            bytes = self.ser.read(size)
-            logger.info(f"Received {len(bytes)} byte frame buffer")
-            self.update_mirror_bytes.emit(bytes)
-
-    @_command_lock
+    @_run_on_client_thread
     def get_battery(self) -> tuple[float, float]:
         response = self.commander.write_with_response("BATT")
         # L:%.2f R:%.2f
@@ -216,30 +246,30 @@ class Client(QObject):
             return (0.0, 0.0)
         return (float(parts[0].split(":")[1]), float(parts[1].split(":")[1]))
 
-    @_command_lock
+    @_run_on_client_thread
     def get_bootreason(self) -> str:
         return self.commander.write_with_response("BOOTREASON", timeout=3)
 
-    @_command_lock
+    @_run_on_client_thread
     def get_connect(self) -> bool:
         return self.commander.write_with_ack("CONNECT", timeout=3)
 
-    @_command_lock
+    @_run_on_client_thread
     def set_mirror(self, enable: bool) -> bool:
         resp = self.commander.write_with_ack(f"MIRROR {'1' if enable else '0'}")
         if resp is True:
             self.mirroring = enable
         return resp
 
-    @_command_lock
+    @_run_on_client_thread
     def get_mirror(self) -> bool:
         response = self.commander.write_with_response("MIRROR", timeout=3)
-        if response == "":
+        if response == "" or response is None:
             return False
         self.mirroring = bool(int(response))
         return self.mirroring
 
-    @_command_lock
+    @_run_on_client_thread
     def get_screenshot(self) -> bytes:
         resp = self.commander.write_with_response("SCREENSHOT", pause_after=True)
         if resp is None:
@@ -252,55 +282,55 @@ class Client(QObject):
         self.commander.unpause()
         return data
 
-    @_command_lock
+    @_run_on_client_thread
     def remote_up(self) -> bool:
         return self.commander.write_with_ack("UP")
 
-    @_command_lock
+    @_run_on_client_thread
     def remote_down(self) -> bool:
         return self.commander.write_with_ack("DOWN")
 
-    @_command_lock
+    @_run_on_client_thread
     def remote_left(self) -> bool:
         return self.commander.write_with_ack("LEFT")
 
-    @_command_lock
+    @_run_on_client_thread
     def remote_right(self) -> bool:
         return self.commander.write_with_ack("RIGHT")
 
-    @_command_lock
+    @_run_on_client_thread
     def remote_enter(self) -> bool:
         return self.commander.write_with_ack("ENTER")
 
-    @_command_lock
+    @_run_on_client_thread
     def remote_back(self) -> bool:
         return self.commander.write_with_ack("BACK")
 
-    @_command_lock
+    @_run_on_client_thread
     def remote_unpair(self) -> bool:
         return self.commander.write_with_ack("UNPAIRPT")
 
-    @_command_lock
+    @_run_on_client_thread
     def allow_off(self) -> bool:
         return self.commander.write_with_ack("ALLOWOFF")
 
-    @_command_lock
+    @_run_on_client_thread
     def sleep_off(self) -> bool:
         return self.commander.write_with_ack("SLEEPOFF")
 
-    @_command_lock
+    @_run_on_client_thread
     def program(self) -> bool:
         # Tester immediately disconnects and reboots so we don't expect an ack
         self.commander.write("PROGRAM")
         self.commander.stop()
 
-    @_command_lock
+    @_run_on_client_thread
     def restart(self) -> bool:
         resp = self.commander.write_with_ack("RESTART")
         self.stop()
         return resp
 
-    @_command_lock
+    @_run_on_client_thread
     def get_device_info(self) -> dict[str, str]:
         response = self.commander.write_with_response("DEVICE_INFO", timeout=10)
         # SERIAL_NUMBER,00000000000000;MAC_ADDRESS,34:85:18:8D:22:70;FREE_SPACE,58470400
@@ -313,37 +343,37 @@ class Client(QObject):
             info[key] = value
         return info
 
-    @_command_lock
+    @_run_on_client_thread
     def get_version(self) -> str:
         return self.commander.write_with_response("VERSION", timeout=3)
 
-    @_command_lock
+    @_run_on_client_thread
     def enable_logging(self) -> bool:
         return self.commander.write_with_ack("LOGGING_ON")
 
-    @_command_lock
+    @_run_on_client_thread
     def disable_logging(self) -> bool:
         return self.commander.write_with_ack("LOGGING_OFF")
 
-    @_command_lock
+    @_run_on_client_thread
     def get_serial_number(self) -> str:
         return self.commander.write_with_response("SERIAL", timeout=3)
 
-    @_command_lock
+    @_run_on_client_thread
     def get_usb_power(self) -> bool:
         response = self.commander.write_with_response("USBPWR")
         if response == "":
             return False
         return bool(int(response))
 
-    @_command_lock
+    @_run_on_client_thread
     def file_list(self, dir="/") -> list[str]:
         resp = self.commander.write_with_response(f"FILE LS {dir}")
         if resp in ["Error", "", None]:
             return []
         return resp.split(" ")
 
-    @_command_lock
+    @_run_on_client_thread
     def file_get(self, filename: str, progress: Optional[callable] = None) -> Optional[bytes]:
         self._set_state(ClientState.State.GETTING_FILE)
 
@@ -502,7 +532,7 @@ class Client(QObject):
 
         return True
 
-    @_command_lock
+    @_run_on_client_thread
     def transfer_book(self, uuid: str, json_file: FileIO, epub_file: FileIO) -> bool:
         def progress(progress):
             self.update_state.emit(ClientState(state=ClientState.State.TRANSFERRING_BOOK, progress=progress))
