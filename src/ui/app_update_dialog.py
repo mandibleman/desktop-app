@@ -97,24 +97,25 @@ class DownloadWorker(QObject):
         self.is_windows = platform.system() == "Windows"
 
     def run(self):
-        block_size = 8192  # Increase block size for efficiency
+        block_size = 8192
         download_dir = os.path.dirname(self.log_file_path)
-        zip_file_name = os.path.join(download_dir, f"desktop-app-v{self.version}.zip")
+        file_extension = ".zip" if self.is_mac else ".exe"
+        download_file_name = os.path.join(download_dir, f"desktop-app-v{self.version}{file_extension}")
 
         try:
-            start_byte = self._get_start_byte(zip_file_name)
+            start_byte = self._get_start_byte(download_file_name)
 
             headers = {}
             if start_byte:
                 headers["Range"] = f"bytes={start_byte}-"
 
             response = requests.get(self.desktop_app_url, headers=headers, stream=True)
-            response.raise_for_status()  # Raise an exception for bad status codes
+            response.raise_for_status()
             total_size_in_bytes = int(response.headers.get("content-length", 0)) + start_byte
             progress_bar = start_byte
 
             mode = "ab" if start_byte else "wb"
-            with open(zip_file_name, mode) as file:
+            with open(download_file_name, mode) as file:
                 for data in response.iter_content(block_size):
                     if not data:
                         break
@@ -124,18 +125,21 @@ class DownloadWorker(QObject):
                     percent_completed = int((progress_bar / total_size_in_bytes) * 100)
                     self.downloadProgress.emit(percent_completed)
 
-            # Verify file integrity
-            if not self._verify_zip_file(zip_file_name):
-                raise Exception("Downloaded zip file is corrupted")
+            if self.is_mac:
+                # Verify and extract zip file for Mac
+                if not self._verify_zip_file(download_file_name):
+                    raise Exception("Downloaded zip file is corrupted")
+                extracted_file = self._extract_zip(download_file_name)
+            else:
+                # For Windows, just use the downloaded .exe file
+                extracted_file = download_file_name
 
-            # Extract the zip file
-            extracted_file = self._extract_zip(zip_file_name)
             if extracted_file:
                 self.downloadComplete.emit(os.path.abspath(extracted_file))
             else:
-                raise Exception("Failed to extract executable from zip file")
+                raise Exception("Failed to process downloaded file")
         except Exception as e:
-            logger.error(f"Error downloading or extracting file: {e}", exc_info=True)
+            logger.error(f"Error downloading or processing file: {e}", exc_info=True)
             self.downloadComplete.emit("")
 
     def _get_start_byte(self, file_name):
@@ -168,9 +172,8 @@ class DownloadWorker(QObject):
             with zipfile.ZipFile(zip_file_name, "r") as zip_ref:
                 file_list = zip_ref.namelist()
 
-                # Look for .app directory or .exe file
+                # Look for .app directory
                 app_dir = next((f for f in file_list if f.endswith(".app/")), None)
-                exe_file = next((f for f in file_list if f.endswith(".exe")), None)
 
                 if app_dir:
                     # Extract the entire .app directory
@@ -240,20 +243,11 @@ class DownloadWorker(QObject):
                                     f"Failed to set permissions for file {os.path.join(root, f)}: {e}"
                                 )
 
-                elif exe_file:
-                    # Extract only the .exe file
-                    zip_ref.extract(exe_file, extract_dir)
-                    executable_path = os.path.join(extract_dir, exe_file)
-                    # Set executable permissions for Windows
-                    os.chmod(executable_path, stat.S_IRUSR | stat.S_IWUSR | stat.S_IXUSR)
                 else:
-                    logger.error(f"No .app directory or .exe file found in zip: {file_list}")
+                    logger.error(f"No .app directory found in zip: {file_list}")
                     return None
 
             return os.path.abspath(executable_path)
-        except zipfile.BadZipFile as e:
-            logger.error(f"Bad zip file: {e}", exc_info=True)
-            return None
         except Exception as e:
             logger.error(f"Error extracting zip file: {e}", exc_info=True)
             return None
