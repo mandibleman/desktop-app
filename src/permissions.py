@@ -18,6 +18,9 @@ def linux_pkexec_script(script):
 def check_device_permissions(device_path):
     if platform.system() == "Windows":
         return True
+    elif platform.system() == "Darwin":
+        return True
+
     try:
         # Get the status of the device file
         device_status = os.stat(device_path)
@@ -77,4 +80,4 @@ def request_serial_permissions():
     if platform.system() == "Linux":
         linux_configure_serialports_udev()
     else:
-        logger.error("Fixing serial permissions is only supported on Linux.")
+        logger.warning("Fixing serial permissions is only supported on Linux.")

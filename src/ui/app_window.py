@@ -2,6 +2,7 @@ import argparse
 import logging
 import os
 import sys
+from concurrent.futures import Future
 from enum import Enum
 from typing import Optional
 
@@ -65,7 +66,7 @@ class AppModel(QObject):
         self.client = Client(port_override=port_override)
         self.client_thread = QThread()
         self.client.moveToThread(self.client_thread)
-        self.client_thread.started.connect(self.client.run)
+        self.client_thread.started.connect(self.client.start)
         self.client_thread.start()
 
         self.connection_status_model = ConnectionStatusModel(self.client)
@@ -82,8 +83,10 @@ class AppModel(QObject):
 
     def shutdown(self):
         logger.info("Shutting down")
-        self.client.stop(shutdown=True)
-        self.client_thread.wait()
+        future = self.client.stop(shutdown=True)
+        future.result()
+        self.client_thread.exit()
+        self.client_thread.wait(300)
         if hasattr(self, "transfer_thread") and self.transfer_thread is not None:
             self.transfer_thread.quit()
 
@@ -132,29 +135,41 @@ class DeviceInfoMirrorModel(QObject):
         self.client = client
 
     def get_device_info(self):
-        returned_device_info = self.client.get_device_info()
-        if returned_device_info is not None:
-            # info is a dictionary with 3 keys: "device", "version", "serial"
-            # set the text to a string that is of the format: key: value\n\key: value\nkey: value
-            info = "\n\n".join([f"{k}: {v}" for k, v in returned_device_info.items()])
-            self.device_info = "\n\n\n\n" + info
-            self.which_widget = DeviceInfoMirrorModel.Widget.DEVICE_INFO
-            self.updated.emit(self)
-        else:
-            logger.error("Failed to get device info")
+        logger.debug(f"ui thread is {QThread.currentThread()}")
+
+        def _get_device_info(future: Future):
+            returned_device_info = future.result()
+            if returned_device_info is not None:
+                # info is a dictionary with 3 keys: "device", "version", "serial"
+                # set the text to a string that is of the format: key: value\n\key: value\nkey: value
+                info = "\n\n".join([f"{k}: {v}" for k, v in returned_device_info.items()])
+                self.device_info = "\n\n\n\n" + info
+                self.which_widget = DeviceInfoMirrorModel.Widget.DEVICE_INFO
+                self.updated.emit(self)
+            else:
+                logger.error("Failed to get device info")
+
+        returned_device_info_future = self.client.get_device_info()
+        returned_device_info_future.add_done_callback(_get_device_info)
 
     # toggle the mirror mode
     # don't assume that we know what mode the glasses are in
     # check it and then toggle based on that
     def toggle_mirror(self):
-        if self.client.get_mirror():
-            self.client.set_mirror(False)
-            self.which_widget = DeviceInfoMirrorModel.Widget.NONE
-            self.updated.emit(self)
-        else:
-            self.client.set_mirror(True)
-            self.which_widget = DeviceInfoMirrorModel.Widget.MIRROR
-            self.updated.emit(self)
+        mirror_future = self.client.get_mirror()
+
+        def _toggle_mirror(mirror_future: Future):
+            mirror = mirror_future.result()
+            if mirror:
+                self.client.set_mirror(False)
+                self.which_widget = DeviceInfoMirrorModel.Widget.NONE
+                self.updated.emit(self)
+            else:
+                self.client.set_mirror(True)
+                self.which_widget = DeviceInfoMirrorModel.Widget.MIRROR
+                self.updated.emit(self)
+
+        mirror_future.add_done_callback(_toggle_mirror)
 
 
 class ConnectionStatusModel(QObject):
@@ -501,7 +516,6 @@ class DeviceInfoLabelWidget(QLabel):
         self.model.updated.connect(self.update_model)
 
     def update_model(self, model: DeviceInfoMirrorModel):
-        logger.debug(f"Updating device info: {model.device_info}")
         self.setText(model.device_info)
 
 
