@@ -571,7 +571,7 @@ class MainWindow(QWidget):
 
     def on_update_available(self, latest_version, desktop_app_url):
         logger.info(f"Update available: {latest_version} Desktop App: {desktop_app_url}")
-        if not is_python_executable() or True:
+        if not is_python_executable():
             self.app_update_dialog = AppUpdateDialog(
                 self.app_update_model, self.app_model, self.log_file_path
             )
@@ -813,18 +813,16 @@ class MainWindow(QWidget):
 
     def check_application_location(self):
         if platform.system() == "Darwin":  # Check if running on macOS
-            # Get the path to the .app bundle
             current_path = QApplication.instance().applicationDirPath()
-            # Navigate up to the .app directory
             while not current_path.endswith(".app"):
                 current_path = os.path.dirname(current_path)
                 if current_path == "/":  # Reached root, not an .app bundle
                     return
 
             app_name = os.path.basename(current_path)
-            
+
             # Check if the app name contains 'sol' and ends with '.app'
-            if 'sol' in app_name.lower() and app_name.lower().endswith('.app'):
+            if not is_python_executable() and "sol" in app_name.lower() and app_name.lower().endswith(".app"):
                 applications_path = "/Applications"
 
                 if not current_path.startswith(applications_path):
@@ -842,18 +840,20 @@ class MainWindow(QWidget):
                         # Launch the new app
                         subprocess.Popen(["open", new_path])
 
-                        # Exit without calling sys.exit()
-                        os._exit(0)
-
+                        self.app_model.shutdown()
+                        sys.exit(0)
                     except Exception as e:
                         logger.error(f"Failed to move application: {e}", exc_info=True)
-                        QMessageBox.warning(
-                            self,
-                            "Application Location",
-                            "This application should be in the Applications folder for best performance.\n\n"
-                            "Please move it manually:\n"
-                            "1. Quit this application\n"
-                            "2. Find 'Sol Reader EPUB Uploader' in Finder\n"
-                            "3. Drag and drop it into the Applications folder\n"
-                            "4. Restart the app from the Applications folder",
-                        )
+                        self.show_application_location_dialog()
+
+    def show_application_location_dialog(self):
+        QMessageBox.warning(
+            self,
+            "Application Location",
+            "This application should be in the Applications folder for best performance.\n\n"
+            "Please move it manually:\n"
+            "1. Quit this application\n"
+            "2. Find 'Sol Reader EPUB Uploader' in Finder\n"
+            "3. Drag and drop it into the Applications folder\n"
+            "4. Restart the app from the Applications folder",
+        )
