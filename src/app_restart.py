@@ -140,9 +140,26 @@ try {{
     Write-Log "Copying new app: {new_executable_path} to {new_executable_path_in_current_dir}"
     Copy-Item -Path "{new_executable_path}" -Destination "{new_executable_path_in_current_dir}" -Force
 
-    # Start the new app
-    Write-Log "Starting new app: {new_executable_path_in_current_dir}"
-    Start-Process -FilePath "{new_executable_path_in_current_dir}"
+    # Start the new app and bring it to foreground
+    Write-Log "Starting new app and bringing it to foreground: {new_executable_path_in_current_dir}"
+    $process = Start-Process -FilePath "{new_executable_path_in_current_dir}" -PassThru
+
+    # Wait for the process to start
+    Start-Sleep -Seconds 2
+
+    # Bring the window to foreground
+    Add-Type @"
+    using System;
+    using System.Runtime.InteropServices;
+    public class WindowHelper {{
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        public static extern bool SetForegroundWindow(IntPtr hWnd);
+    }}
+"@
+
+    [WindowHelper]::SetForegroundWindow($process.MainWindowHandle)
+
     Write-Log "Update process completed successfully"
 }}
 catch {{
