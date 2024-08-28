@@ -94,6 +94,16 @@ def create_temp_update_script(current_executable_path, new_executable_path, arch
     # Use the directory of log_file_path, but with "update.log" as the filename
     update_log_path = os.path.join(archive_directory_path, "update.log")
 
+    def escape_path(path):
+        if platform.system() == "Windows":
+            return path.replace("\\", "\\\\")
+        return path
+
+    current_executable_path = escape_path(current_executable_path)
+    new_executable_path = escape_path(new_executable_path)
+    archive_directory_path = escape_path(archive_directory_path)
+    update_log_path = escape_path(update_log_path)
+
     script_content = f"""#!/usr/bin/env python3
 
 import os
@@ -138,6 +148,9 @@ def archive_app(current_path, archive_dir):
 logger.info("Waiting for original process to exit")
 time.sleep(2)
 
+def is_macos_app_bundle(path):
+    return sys.platform == 'darwin' and path.endswith('.app')
+
 try:
     # Archive the current app
     logger.info(f"Archiving current app: {current_executable_path} to {archive_directory_path}")
@@ -146,11 +159,17 @@ try:
     # Remove the existing app if it exists
     if os.path.exists("{current_executable_path}"):
         logger.info(f"Removing existing app: {current_executable_path}")
-        shutil.rmtree("{current_executable_path}")
+        if os.path.isfile("{current_executable_path}") and not is_macos_app_bundle("{current_executable_path}"):
+            os.remove("{current_executable_path}")
+        else:
+            shutil.rmtree("{current_executable_path}")
 
     # Copy the new app instead of moving it
     logger.info(f"Copying new app: {new_executable_path} to {current_executable_path}")
-    shutil.copytree("{new_executable_path}", "{current_executable_path}", symlinks=True)
+    if os.path.isfile("{new_executable_path}") and not is_macos_app_bundle("{new_executable_path}"):
+        shutil.copy2("{new_executable_path}", "{current_executable_path}")
+    else:
+        shutil.copytree("{new_executable_path}", "{current_executable_path}", symlinks=True)
 
     # Start the new app
     logger.info(f"Starting new app: {current_executable_path}")
