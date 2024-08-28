@@ -100,10 +100,10 @@ class DownloadWorker(QObject):
         block_size = 8192
         download_dir = os.path.dirname(self.log_file_path)
         file_extension = ".zip" if self.is_mac else ".exe"
-        download_file_name = os.path.join(download_dir, f"desktop-app-v{self.version}{file_extension}")
+        download_path = os.path.join(download_dir, f"desktop-app-v{self.version}{file_extension}")
 
         try:
-            start_byte = self._get_start_byte(download_file_name)
+            start_byte = self._get_start_byte(download_path)
 
             headers = {}
             if start_byte:
@@ -112,10 +112,11 @@ class DownloadWorker(QObject):
             response = requests.get(self.desktop_app_url, headers=headers, stream=True)
             response.raise_for_status()
             total_size_in_bytes = int(response.headers.get("content-length", 0)) + start_byte
+            remote_filename = response.headers.get("content-disposition", "").split("filename=")[1]
             progress_bar = start_byte
 
             mode = "ab" if start_byte else "wb"
-            with open(download_file_name, mode) as file:
+            with open(download_path, mode) as file:
                 for data in response.iter_content(block_size):
                     if not data:
                         break
@@ -125,14 +126,16 @@ class DownloadWorker(QObject):
                     percent_completed = int((progress_bar / total_size_in_bytes) * 100)
                     self.downloadProgress.emit(percent_completed)
 
+            remote_path = os.path.join(download_dir, remote_filename)
+            shutil.move(download_path, remote_path)
             if self.is_mac:
                 # Verify and extract zip file for Mac
-                if not self._verify_zip_file(download_file_name):
+                if not self._verify_zip_file(remote_path):
                     raise Exception("Downloaded zip file is corrupted")
-                extracted_file = self._extract_zip(download_file_name)
+                extracted_file = self._extract_zip(remote_path)
             else:
                 # For Windows, just use the downloaded .exe file
-                extracted_file = download_file_name
+                extracted_file = remote_path
 
             if extracted_file:
                 self.downloadComplete.emit(os.path.abspath(extracted_file))
