@@ -818,37 +818,42 @@ class MainWindow(QWidget):
             # Navigate up to the .app directory
             while not current_path.endswith(".app"):
                 current_path = os.path.dirname(current_path)
+                if current_path == "/":  # Reached root, not an .app bundle
+                    return
 
-            applications_path = "/Applications"
+            app_name = os.path.basename(current_path)
+            
+            # Check if the app name contains 'sol' and ends with '.app'
+            if 'sol' in app_name.lower() and app_name.lower().endswith('.app'):
+                applications_path = "/Applications"
 
-            if not current_path.startswith(applications_path):
-                try:
-                    app_name = os.path.basename(current_path)
-                    new_path = os.path.join(applications_path, app_name)
+                if not current_path.startswith(applications_path):
+                    try:
+                        new_path = os.path.join(applications_path, app_name)
 
-                    if os.path.exists(new_path):
-                        shutil.rmtree(new_path)  # Remove existing app if it exists
+                        if os.path.exists(new_path):
+                            shutil.rmtree(new_path)  # Remove existing app if it exists
 
-                    shutil.move(current_path, new_path)
+                        shutil.move(current_path, new_path)
 
-                    # Graceful shutdown
-                    self.app_model.shutdown()
+                        # Graceful shutdown
+                        self.app_model.shutdown()
 
-                    # Launch the new app
-                    subprocess.Popen(["open", new_path])
+                        # Launch the new app
+                        subprocess.Popen(["open", new_path])
 
-                    # Exit the current app
-                    sys.exit(0)
+                        # Exit without calling sys.exit()
+                        os._exit(0)
 
-                except Exception as e:
-                    logger.error(f"Failed to move application: {e}", exc_info=True)
-                    QMessageBox.warning(
-                        self,
-                        "Application Location",
-                        "This application should be in the Applications folder for best performance.\n\n"
-                        "Please move it manually:\n"
-                        "1. Quit this application\n"
-                        "2. Find 'Sol Reader EPUB Uploader' in Finder\n"
-                        "3. Drag and drop it into the Applications folder\n"
-                        "4. Restart the app from the Applications folder",
-                    )
+                    except Exception as e:
+                        logger.error(f"Failed to move application: {e}", exc_info=True)
+                        QMessageBox.warning(
+                            self,
+                            "Application Location",
+                            "This application should be in the Applications folder for best performance.\n\n"
+                            "Please move it manually:\n"
+                            "1. Quit this application\n"
+                            "2. Find 'Sol Reader EPUB Uploader' in Finder\n"
+                            "3. Drag and drop it into the Applications folder\n"
+                            "4. Restart the app from the Applications folder",
+                        )
