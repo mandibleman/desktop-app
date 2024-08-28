@@ -84,27 +84,74 @@ def switch_to_new_executable(executable_file_path: str, app_model, log_file_path
     time.sleep(2)
 
     # Now run the temp update script
-    subprocess.Popen([temp_script] + sys.argv[1:])
+    logger.info(f"Executing temp script: {temp_script}")
+    try:
+        if platform.system() == "Windows":
+            # On Windows, use PowerShell to run the script
+            powershell_command = f'powershell.exe -ExecutionPolicy Bypass -File "{temp_script}"'
+            for arg in sys.argv[1:]:
+                powershell_command += f' "{arg}"'
+            subprocess.Popen(powershell_command, shell=True)
+        else:
+            # On other platforms, execute the script directly
+            subprocess.Popen([temp_script] + sys.argv[1:])
+    except Exception as e:
+        logger.error(f"Failed to execute temp script: {e}")
 
     # Exit without calling sys.exit()
     os._exit(0)
 
 
 def create_temp_update_script(current_executable_path, new_executable_path, archive_directory_path):
-    # Use the directory of log_file_path, but with "update.log" as the filename
     update_log_path = os.path.join(archive_directory_path, "update.log")
 
-    def escape_path(path):
-        if platform.system() == "Windows":
-            return path.replace("\\", "\\\\")
-        return path
+    if platform.system() == "Windows":
+        script_content = f"""
+# PowerShell script for Windows
+$ErrorActionPreference = "Stop"
+$logFile = "{update_log_path}"
 
-    current_executable_path = escape_path(current_executable_path)
-    new_executable_path = escape_path(new_executable_path)
-    archive_directory_path = escape_path(archive_directory_path)
-    update_log_path = escape_path(update_log_path)
+function Write-Log {{
+    param([string]$message)
+    Add-Content -Path $logFile -Value "$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') - $message"
+}}
 
-    script_content = f"""#!/usr/bin/env python3
+Write-Log "Starting update process"
+Write-Log "Current executable path: {current_executable_path}"
+Write-Log "New executable: {new_executable_path}"
+Write-Log "Archive directory: {archive_directory_path}"
+
+# Wait for the original process to exit
+Write-Log "Waiting for original process to exit"
+Start-Sleep -Seconds 2
+
+try {{
+    # Archive the current app
+    $timestamp = Get-Date -Format "yyyyMMddHHmmss"
+    $archivePath = Join-Path "{archive_directory_path}" ("{os.path.basename(current_executable_path)}_$timestamp")
+    Write-Log "Archiving current app to $archivePath"
+    Move-Item -Path "{current_executable_path}" -Destination $archivePath -Force
+
+    # Copy the new app
+    Write-Log "Copying new app: {new_executable_path} to {current_executable_path}"
+    Copy-Item -Path "{new_executable_path}" -Destination "{current_executable_path}" -Force
+
+    # Start the new app
+    Write-Log "Starting new app: {current_executable_path}"
+    Start-Process -FilePath "{current_executable_path}"
+    Write-Log "Update process completed successfully"
+}}
+catch {{
+    Write-Log "Error during update process: $_"
+}}
+
+# Delete the temporary script
+Remove-Item $MyInvocation.MyCommand.Path -Force
+"""
+        script_extension = ".ps1"
+    else:
+        # Use the existing Python script content for non-Windows platforms
+        script_content = """#!/usr/bin/env python3
 
 import os
 import shutil
@@ -185,7 +232,7 @@ except Exception as e:
 os.remove(__file__)
 """
 
-    temp_script_path = os.path.join(archive_directory_path, "temp_update_script.py")
+    temp_script_path = os.path.join(archive_directory_path, f"temp_update_script{script_extension}")
     logger.info(f"Creating temporary update script at: {temp_script_path}")
     with open(temp_script_path, "w") as f:
         f.write(script_content)
