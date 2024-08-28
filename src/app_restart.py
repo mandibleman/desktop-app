@@ -67,7 +67,7 @@ def switch_to_new_executable(executable_file_path: str, app_model, log_file_path
 
     # Create a temporary script to handle the file replacement and restart
     temp_script = create_temp_update_script(
-        current_executable_path, executable_file_path, archive_directory_path, log_file_path
+        current_executable_path, executable_file_path, archive_directory_path
     )
 
     # Execute the temporary script and shutdown the current process
@@ -90,11 +90,9 @@ def switch_to_new_executable(executable_file_path: str, app_model, log_file_path
     os._exit(0)
 
 
-def create_temp_update_script(
-    current_executable_path, new_executable_path, archive_directory_path, log_file_path
-):
+def create_temp_update_script(current_executable_path, new_executable_path, archive_directory_path):
     # Use the directory of log_file_path, but with "update.log" as the filename
-    update_log_path = os.path.join(os.path.dirname(log_file_path), "update.log")
+    update_log_path = os.path.join(archive_directory_path, "update.log")
 
     script_content = f"""#!/usr/bin/env python3
 
@@ -168,7 +166,7 @@ except Exception as e:
 os.remove(__file__)
 """
 
-    temp_script_path = os.path.join(os.path.dirname(current_executable_path), "temp_update_script.py")
+    temp_script_path = os.path.join(archive_directory_path, "temp_update_script.py")
     logger.info(f"Creating temporary update script at: {temp_script_path}")
     with open(temp_script_path, "w") as f:
         f.write(script_content)
