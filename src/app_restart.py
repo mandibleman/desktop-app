@@ -1,4 +1,5 @@
 import logging
+import platform
 import os
 import shutil
 import subprocess
@@ -52,7 +53,7 @@ def copy_executable_to_directory(executable_path, target_directory_path):
 def switch_to_new_executable(executable_file_path: str, app_model, log_file_path: str):
     logger.info(f"Switching to new executable: {executable_file_path}")
     current_executable_path = sys.executable
-    if is_mac():
+    if platform.system() == "Darwin":
         current_executable_path = os.path.dirname(current_executable_path)
         logger.info(f"Current executable path: {current_executable_path}")
         if current_executable_path.endswith(".app/Contents/MacOS"):
