@@ -103,7 +103,11 @@ def switch_to_new_executable(executable_file_path: str, app_model, log_file_path
 
 
 def create_temp_update_script(current_executable_path, new_executable_path, archive_directory_path):
-    update_log_path = os.path.join(archive_directory_path, "update.log")
+    update_log_path = os.path.join(archive_directory_path, "sol-reader-update.log")
+    current_executable_dir = os.path.dirname(current_executable_path)
+    new_executable_path_in_current_dir = os.path.join(
+        current_executable_dir, os.path.basename(new_executable_path)
+    )
 
     if platform.system() == "Windows":
         script_content = f"""
@@ -133,12 +137,12 @@ try {{
     Move-Item -Path "{current_executable_path}" -Destination $archivePath -Force
 
     # Copy the new app
-    Write-Log "Copying new app: {new_executable_path} to {current_executable_path}"
-    Copy-Item -Path "{new_executable_path}" -Destination "{current_executable_path}" -Force
+    Write-Log "Copying new app: {new_executable_path} to {new_executable_path_in_current_dir}"
+    Copy-Item -Path "{new_executable_path}" -Destination "{new_executable_path_in_current_dir}" -Force
 
     # Start the new app
-    Write-Log "Starting new app: {current_executable_path}"
-    Start-Process -FilePath "{current_executable_path}"
+    Write-Log "Starting new app: {new_executable_path_in_current_dir}"
+    Start-Process -FilePath "{new_executable_path_in_current_dir}"
     Write-Log "Update process completed successfully"
 }}
 catch {{
@@ -146,7 +150,7 @@ catch {{
 }}
 
 # Delete the temporary script
-Remove-Item $MyInvocation.MyCommand.Path -Force
+# Remove-Item $MyInvocation.MyCommand.Path -Force
 """
         script_extension = ".ps1"
     else:
@@ -232,7 +236,11 @@ except Exception as e:
 os.remove(__file__)
 """
 
-    temp_script_path = os.path.join(archive_directory_path, f"temp_update_script{script_extension}")
+    # Get the version from the new executable path, which looks like sol-desktop-v0.9.2.exe and get the whole version (0.9.2)
+    version = os.path.basename(new_executable_path).split("-v")[1]
+    temp_script_name = f"update-sol-desktop-v{version}{script_extension}"
+    temp_script_path = os.path.join(archive_directory_path, temp_script_name)
+
     logger.info(f"Creating temporary update script at: {temp_script_path}")
     with open(temp_script_path, "w") as f:
         f.write(script_content)
