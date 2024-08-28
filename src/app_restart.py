@@ -52,17 +52,21 @@ def copy_executable_to_directory(executable_path, target_directory_path):
 def switch_to_new_executable(executable_file_path: str, app_model, log_file_path: str):
     logger.info(f"Switching to new executable: {executable_file_path}")
     current_executable_path = sys.executable
-    current_app_path = os.path.dirname(current_executable_path)
-    logger.info(f"Current app path: {current_app_path}")
-    if current_app_path.endswith(".app/Contents/MacOS"):
-        current_app_path = os.path.dirname(os.path.dirname(current_app_path))
-        logger.info(f"Current app path: {current_app_path}")
+    if is_mac():
+        current_executable_path = os.path.dirname(current_executable_path)
+        logger.info(f"Current executable path: {current_executable_path}")
+        if current_executable_path.endswith(".app/Contents/MacOS"):
+            current_executable_path = os.path.dirname(os.path.dirname(current_executable_path))
+            logger.info(f"Current executable path: {current_executable_path}")
+    else:
+        logger.info(f"Current executable path: {current_executable_path}")
+
     archive_directory_path = os.path.dirname(log_file_path)
     logger.info(f"Archive directory path: {archive_directory_path}")
 
     # Create a temporary script to handle the file replacement and restart
     temp_script = create_temp_update_script(
-        current_app_path, executable_file_path, archive_directory_path, log_file_path
+        current_executable_path, executable_file_path, archive_directory_path, log_file_path
     )
 
     # Execute the temporary script and shutdown the current process
@@ -85,7 +89,9 @@ def switch_to_new_executable(executable_file_path: str, app_model, log_file_path
     os._exit(0)
 
 
-def create_temp_update_script(current_app_path, new_executable_path, archive_directory_path, log_file_path):
+def create_temp_update_script(
+    current_executable_path, new_executable_path, archive_directory_path, log_file_path
+):
     # Use the directory of log_file_path, but with "update.log" as the filename
     update_log_path = os.path.join(os.path.dirname(log_file_path), "update.log")
 
@@ -114,7 +120,7 @@ logger = setup_logging(log_file)
 app_args = sys.argv[1:]
 
 logger.info("Starting update process")
-logger.info(f"Current app path: {current_app_path}")
+logger.info(f"Current executable path: {current_executable_path}")
 logger.info(f"New executable: {new_executable_path}")
 logger.info(f"Archive directory: {archive_directory_path}")
 logger.info(f"App arguments: {{app_args}}")
@@ -135,24 +141,24 @@ time.sleep(2)
 
 try:
     # Archive the current app
-    logger.info(f"Archiving current app: {current_app_path} to {archive_directory_path}")
-    archive_app("{current_app_path}", "{archive_directory_path}")
+    logger.info(f"Archiving current app: {current_executable_path} to {archive_directory_path}")
+    archive_app("{current_executable_path}", "{archive_directory_path}")
 
     # Remove the existing app if it exists
-    if os.path.exists("{current_app_path}"):
-        logger.info(f"Removing existing app: {current_app_path}")
-        shutil.rmtree("{current_app_path}")
+    if os.path.exists("{current_executable_path}"):
+        logger.info(f"Removing existing app: {current_executable_path}")
+        shutil.rmtree("{current_executable_path}")
 
     # Copy the new app instead of moving it
-    logger.info(f"Copying new app: {new_executable_path} to {current_app_path}")
-    shutil.copytree("{new_executable_path}", "{current_app_path}", symlinks=True)
+    logger.info(f"Copying new app: {new_executable_path} to {current_executable_path}")
+    shutil.copytree("{new_executable_path}", "{current_executable_path}", symlinks=True)
 
     # Start the new app
-    logger.info(f"Starting new app: {current_app_path}")
+    logger.info(f"Starting new app: {current_executable_path}")
     if sys.platform == 'darwin':
-        subprocess.Popen(["open", "{current_app_path}"])
+        subprocess.Popen(["open", "{current_executable_path}"])
     else:
-        subprocess.Popen(["{current_app_path}"])
+        subprocess.Popen(["{current_executable_path}"])
     logger.info("Update process completed successfully")
 except Exception as e:
     logger.error(f"Error during update process: {{e}}", exc_info=True)
@@ -161,7 +167,7 @@ except Exception as e:
 os.remove(__file__)
 """
 
-    temp_script_path = os.path.join(os.path.dirname(current_app_path), "temp_update_script.py")
+    temp_script_path = os.path.join(os.path.dirname(current_executable_path), "temp_update_script.py")
     logger.info(f"Creating temporary update script at: {temp_script_path}")
     with open(temp_script_path, "w") as f:
         f.write(script_content)
