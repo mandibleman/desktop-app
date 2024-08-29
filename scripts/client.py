@@ -50,7 +50,8 @@ def main():
         return
 
     if args.action == "ls":
-        file_list = c.file_list(args.directory)
+        file_list_future = c.file_list(args.directory)
+        file_list = file_list_future.result()
         logger.debug(f"Files in {args.directory}: {file_list}")
         if not file_list:
             logger.warning(f"No files in {args.directory}")
@@ -58,7 +59,8 @@ def main():
             print(" ".join(file_list))
 
     elif args.action == "get":
-        file_data = c.file_get(args.src)
+        file_get_future = c.file_get(args.src)
+        file_data = file_get_future.result()
         if file_data is None:
             logger.error(f"Failed to get {args.src}")
             return
@@ -81,7 +83,8 @@ def main():
     elif args.action == "transfer":
         with open(args.json_src, "rb") as json_file:
             with open(args.epub_src, "rb") as epub_file:
-                success = c.transfer_book(args.uuid, json_file, epub_file)
+                transfer_book_future = c.transfer_book(args.uuid, json_file, epub_file)
+                success = transfer_book_future.result(200)
                 if not success:
                     logger.error(
                         f"Failed to transfer book with UUID {args.uuid}, json {args.json_src} and epub {args.epub_src}"
@@ -92,7 +95,8 @@ def main():
         c.restart()
 
     elif args.action == "screenshot":
-        screenshot = c.get_screenshot()
+        screenshot_future = c.get_screenshot()
+        screenshot = screenshot_future.result()
         if screenshot is None:
             logger.error("Failed to get screenshot")
             return
