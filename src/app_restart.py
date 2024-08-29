@@ -173,7 +173,7 @@ catch {{
     else:
         # Use the existing Python script content for non-Windows platforms
         script_extension = ".py"
-        script_content = """#!/usr/bin/env python3
+        script_content = f"""#!/usr/bin/env python3
 
 import os
 import shutil
