@@ -9,6 +9,14 @@ import time
 logger = logging.getLogger(__name__)
 
 
+def is_platform_mac():
+    return platform.system() == "Darwin"
+
+
+def is_platform_windows():
+    return platform.system() == "Windows"
+
+
 def restart_app(args=None, executable=None):
     current_args = args if args else sys.argv[1:]
     if not executable:
@@ -53,7 +61,7 @@ def copy_executable_to_directory(executable_path, target_directory_path):
 def switch_to_new_executable(executable_file_path: str, app_model, log_file_path: str):
     logger.info(f"Switching to new executable: {executable_file_path}")
     current_executable_path = sys.executable
-    if platform.system() == "Darwin":
+    if is_platform_mac():
         current_executable_path = os.path.dirname(current_executable_path)
         logger.info(f"Current executable path: {current_executable_path}")
         if current_executable_path.endswith(".app/Contents/MacOS"):
@@ -98,8 +106,7 @@ def switch_to_new_executable(executable_file_path: str, app_model, log_file_path
     except Exception as e:
         logger.error(f"Failed to execute temp script: {e}")
 
-    # Exit without calling sys.exit()
-    os._exit(0)
+    sys.exit()
 
 
 def create_temp_update_script(current_executable_path, new_executable_path, archive_directory_path):

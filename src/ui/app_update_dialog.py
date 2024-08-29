@@ -1,9 +1,9 @@
 import logging
 import os
-import platform
 import re
 import shutil
 import stat
+import subprocess
 import zipfile
 
 import requests
@@ -22,20 +22,22 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from src.app_restart import switch_to_new_executable
+from src.app_restart import (
+    is_platform_mac,
+    is_platform_windows,
+    switch_to_new_executable,
+)
 from src.version import compare_versions, git_release
 
 logger = logging.getLogger(__name__)
 
 
 class UpdateCheckWorker(QObject):
-    updateAvailable = Signal(str, str)
-    noUpdate = Signal()
+    update_available = Signal(str, str)
+    no_update = Signal()
 
     def __init__(self):
-        self.is_mac = platform.system() == "Darwin"
-        self.is_windows = platform.system() == "Windows"
-        self.desktop_app_device = "mac_arm" if self.is_mac else "windows"
+        self.desktop_app_device = "mac_arm" if is_platform_mac() else "windows"
         super().__init__()
 
     def run(self):
@@ -57,16 +59,16 @@ class UpdateCheckWorker(QObject):
                 logger.info(f"Current version is {local_version}")
                 if compare_versions(local_version, latest_version) > 0:
                     logger.info(f"Update available: {latest_version}")
-                    self.updateAvailable.emit(str(latest_version), desktop_app_url)
+                    self.update_available.emit(str(latest_version), desktop_app_url)
                 else:
                     logger.info(f"No updates available: running {local_version} latest {latest_version}")
-                    self.noUpdate.emit()
+                    self.no_update.emit()
             else:
                 logger.error(f"Error checking for updates: {response.status_code}")
-                self.noUpdate.emit()
+                self.no_update.emit()
         except Exception as e:
             logger.error(f"Error checking for updates: {e}")
-            self.noUpdate.emit()
+            self.no_update.emit()
 
     def get_local_version(self) -> str:
         version_str = git_release()
@@ -85,21 +87,19 @@ class UpdateCheckWorker(QObject):
 
 
 class DownloadWorker(QObject):
-    downloadProgress = Signal(int)
-    downloadComplete = Signal(str)
+    download_progress = Signal(int)
+    download_complete = Signal(str)
 
     def __init__(self, version: str, desktop_app_url: str, log_file_path: str):
         super().__init__()
         self.version = version
         self.desktop_app_url = desktop_app_url
         self.log_file_path = log_file_path
-        self.is_mac = platform.system() == "Darwin"
-        self.is_windows = platform.system() == "Windows"
 
     def run(self):
         block_size = 8192
         download_dir = os.path.dirname(self.log_file_path)
-        file_extension = ".zip" if self.is_mac else ".exe"
+        file_extension = ".zip" if is_platform_mac() else ".exe"
         download_path = os.path.join(download_dir, f"desktop-app-v{self.version}{file_extension}")
 
         try:
@@ -124,11 +124,11 @@ class DownloadWorker(QObject):
                     file.write(data)
 
                     percent_completed = int((progress_bar / total_size_in_bytes) * 100)
-                    self.downloadProgress.emit(percent_completed)
+                    self.download_progress.emit(percent_completed)
 
             remote_path = os.path.join(download_dir, remote_filename)
             shutil.move(download_path, remote_path)
-            if self.is_mac:
+            if is_platform_mac():
                 # Verify and extract zip file for Mac
                 if not self._verify_zip_file(remote_path):
                     raise Exception("Downloaded zip file is corrupted")
@@ -138,12 +138,12 @@ class DownloadWorker(QObject):
                 extracted_file = remote_path
 
             if extracted_file:
-                self.downloadComplete.emit(os.path.abspath(extracted_file))
+                self.download_complete.emit(os.path.abspath(extracted_file))
             else:
                 raise Exception("Failed to process downloaded file")
         except Exception as e:
             logger.error(f"Error downloading or processing file: {e}", exc_info=True)
-            self.downloadComplete.emit("")
+            self.download_complete.emit("")
 
     def _get_start_byte(self, file_name):
         """Determine the byte from which to resume the file download."""
@@ -217,18 +217,6 @@ class DownloadWorker(QObject):
 
                     executable_path = os.path.join(extract_dir, app_name)
 
-                    # Set the bundle bit for the .app directory
-                    if self.is_mac:
-                        import subprocess
-
-                        try:
-                            subprocess.run(["xattr", "-cr", executable_path], check=True)
-                            subprocess.run(
-                                ["codesign", "--force", "--deep", "--sign", "-", executable_path], check=True
-                            )
-                        except subprocess.CalledProcessError as e:
-                            logger.error(f"Failed to set bundle bit or codesign: {e}")
-
                     # Set permissions for the entire .app directory
                     for root, dirs, files in os.walk(executable_path):
                         for d in dirs:
@@ -257,9 +245,9 @@ class DownloadWorker(QObject):
 
 
 class AppUpdateModel(QObject):
-    updateAvailable = Signal(str, str)
-    downloadProgress = Signal(int)
-    downloadComplete = Signal(str)
+    update_available = Signal(str, str)
+    download_progress = Signal(int)
+    download_complete = Signal(str)
     latest_version = 0
     desktop_app_url = ""
 
@@ -280,8 +268,8 @@ class AppUpdateModel(QObject):
         self.update_check_worker = UpdateCheckWorker()
         self.update_check_worker.moveToThread(self.update_check_thread)
 
-        self.update_check_worker.updateAvailable.connect(self.on_update_available)
-        self.update_check_worker.noUpdate.connect(self.on_no_update)
+        self.update_check_worker.update_available.connect(self.on_update_available)
+        self.update_check_worker.no_update.connect(self.on_no_update)
         self.update_check_thread.started.connect(self.update_check_worker.run)
 
         self.update_check_thread.start()
@@ -290,7 +278,7 @@ class AppUpdateModel(QObject):
         logger.info(f"Update available: {latest_version} Desktop App: {desktop_app_url}")
         self.latest_version = latest_version
         self.desktop_app_url = desktop_app_url
-        self.updateAvailable.emit(latest_version, desktop_app_url)
+        self.update_available.emit(latest_version, desktop_app_url)
 
         self.update_check_thread.quit()
 
@@ -309,18 +297,18 @@ class AppUpdateModel(QObject):
         self.download_worker = DownloadWorker(self.latest_version, self.desktop_app_url, self.log_file_path)
         self.download_worker.moveToThread(self.download_thread)
 
-        self.download_worker.downloadProgress.connect(self.on_download_progress)
-        self.download_worker.downloadComplete.connect(self.on_download_complete)
-        self.download_worker.downloadComplete.connect(self.download_thread.quit)
+        self.download_worker.download_progress.connect(self.on_download_progress)
+        self.download_worker.download_complete.connect(self.on_download_complete)
+        self.download_worker.download_complete.connect(self.download_thread.quit)
 
         self.download_thread.started.connect(self.download_worker.run)
         self.download_thread.start()
 
     def on_download_progress(self, progress: int):
-        self.downloadProgress.emit(progress)
+        self.download_progress.emit(progress)
 
     def on_download_complete(self, executable_file_path: str):
-        self.downloadComplete.emit(executable_file_path)
+        self.download_complete.emit(executable_file_path)
 
 
 class AppUpdateDialog(QDialog):
@@ -426,8 +414,8 @@ class AppUpdateDialog(QDialog):
         )
         self.content_layout.addWidget(self.progress_bar)
 
-        self.downloadButton = QPushButton(self.tr("Download Update"))
-        self.downloadButton.setStyleSheet(
+        self.download_button = QPushButton(self.tr("Download Update"))
+        self.download_button.setStyleSheet(
             """
             QPushButton {
                 background-color: #444444;
@@ -447,34 +435,34 @@ class AppUpdateDialog(QDialog):
             }
         """
         )
-        self.content_layout.addWidget(self.downloadButton)
+        self.content_layout.addWidget(self.download_button)
 
         self.view.setLayout(self.content_layout)
 
         self.main_layout.addWidget(self.frame)
         self.setLayout(self.main_layout)
 
-        self.downloadButton.clicked.connect(self.on_download_clicked)
+        self.download_button.clicked.connect(self.on_download_clicked)
 
-        self.app_update_model.downloadProgress.connect(self.update_progress)
-        self.app_update_model.downloadComplete.connect(self.on_download_complete)
+        self.app_update_model.download_progress.connect(self.update_progress)
+        self.app_update_model.download_complete.connect(self.on_download_complete)
 
     def on_download_clicked(self):
-        self.downloadButton.setEnabled(False)
-        self.downloadButton.setText(self.tr("Downloading..."))
+        self.download_button.setEnabled(False)
+        self.download_button.setText(self.tr("Downloading..."))
         self.app_update_model.download_update()
 
     def update_progress(self, value: int):
         self.progress_bar.setValue(value)
         if value < 100:
-            self.downloadButton.setText(f"Downloading... {value}%")
+            self.download_button.setText(f"Downloading... {value}%")
         else:
-            self.downloadButton.setText(self.tr("Installing..."))
+            self.download_button.setText(self.tr("Installing..."))
 
     def on_download_complete(self, executable_file_path: str):
         if not os.path.exists(executable_file_path):
             logger.error(f'Download failed, path="{executable_file_path}" doesn\'t exist')
-            self.downloadButton.setText(self.tr("Download Failed"))
+            self.download_button.setText(self.tr("Download Failed"))
             self.accept()
             return
 
@@ -488,10 +476,10 @@ class AppUpdateDialog(QDialog):
     def install_update(self, executable_file_path: str):
         try:
             switch_to_new_executable(executable_file_path, self.app_model, self.log_file_path)
-            self.downloadButton.setText(self.tr("Restarting..."))
+            self.download_button.setText(self.tr("Restarting..."))
         except Exception as e:
             logger.error(f"Error during installation: {e}")
-            self.downloadButton.setText(self.tr("Installation Failed"))
+            self.download_button.setText(self.tr("Installation Failed"))
         finally:
             self.accept()  # Close the dialog
 

@@ -4,7 +4,7 @@ import sys
 from logging.handlers import RotatingFileHandler
 
 
-def setup_logging(log_file_path):
+def setup_logging(log_file_path, log_level="INFO"):
     # Create logs directory if it doesn't exist
     log_dir = os.path.dirname(log_file_path)
     if not os.path.exists(log_dir):
@@ -22,7 +22,7 @@ def setup_logging(log_file_path):
 
     # Get the root logger and set its level
     root_logger = logging.getLogger()
-    root_logger.setLevel(logging.DEBUG)
+    root_logger.setLevel(logging.getLevelName(log_level))
 
     # Add handlers to the root logger
     root_logger.addHandler(file_handler)

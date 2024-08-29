@@ -53,7 +53,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from src.app_restart import is_python_executable
+from src.app_restart import is_platform_mac, is_platform_windows, is_python_executable
 from src.assets import resource_path
 from src.client.client import Client, ClientState
 from src.epub.transfer import process_and_transfer_epub
@@ -565,9 +565,9 @@ class MainWindow(QWidget):
 
         self.app_update_model = AppUpdateModel(log_file_path)
         self.app_update_model.start_check_for_updates()
-        self.app_update_model.updateAvailable.connect(self.on_update_available)
+        self.app_update_model.update_available.connect(self.on_update_available)
 
-        self.check_application_location()
+        self.move_app_to_applications_folder_on_mac()
 
     def on_update_available(self, latest_version, desktop_app_url):
         logger.info(f"Update available: {latest_version} Desktop App: {desktop_app_url}")
@@ -811,40 +811,52 @@ class MainWindow(QWidget):
     def closeEvent(self, event):
         self.app_model.shutdown()
 
-    def check_application_location(self):
-        if platform.system() == "Darwin":  # Check if running on macOS
-            current_path = QApplication.instance().applicationDirPath()
-            while not current_path.endswith(".app"):
-                current_path = os.path.dirname(current_path)
-                if current_path == "/":  # Reached root, not an .app bundle
-                    return
+    def move_app_to_applications_folder_on_mac(self):
+        # Only move to /Applications on Mac
+        if not is_platform_mac():
+            return
 
-            app_name = os.path.basename(current_path)
+        current_path = QApplication.instance().applicationDirPath()
+        logger.info(f"Checking app path, current path: {current_path}")
+        while not current_path.endswith(".app"):
+            current_path = os.path.dirname(current_path)
+            if current_path == "/":  # Reached root, not an .app bundle
+                logger.error("Not an .app bundle")
+                return
 
-            # Check if the app name contains 'sol' and ends with '.app'
-            if not is_python_executable() and "sol" in app_name.lower() and app_name.lower().endswith(".app"):
-                applications_path = "/Applications"
+        app_name = os.path.basename(current_path)
+        logger.info(f"Checking app path, app name: {app_name}")
 
-                if not current_path.startswith(applications_path):
-                    try:
-                        new_path = os.path.join(applications_path, app_name)
+        # Check if the app name contains 'sol' and ends with '.app'
+        if not is_python_executable() and "sol" in app_name.lower() and app_name.lower().endswith(".app"):
+            applications_path = "/Applications"
+            logger.info(f"Moving to {applications_path}, current path: {current_path}")
 
-                        if os.path.exists(new_path):
-                            shutil.rmtree(new_path)  # Remove existing app if it exists
+            if not current_path.startswith(applications_path):
+                try:
+                    new_path = os.path.join(applications_path, app_name)
+                    logger.info(f"Moving to {new_path}")
 
-                        shutil.move(current_path, new_path)
+                    if os.path.exists(new_path):
+                        logger.info(f"Removing existing app at {new_path}")
+                        shutil.rmtree(new_path)  # Remove existing app if it exists
 
-                        # Graceful shutdown
-                        self.app_model.shutdown()
+                    shutil.move(current_path, new_path)
+                    logger.info(f"Moved to {new_path}")
 
-                        # Launch the new app
-                        subprocess.Popen(["open", new_path])
+                    # Launch the new app
+                    logger.info(f"Launching new app: {new_path}")
+                    subprocess.Popen(["open", new_path])
 
-                        self.app_model.shutdown()
-                        sys.exit(0)
-                    except Exception as e:
-                        logger.error(f"Failed to move application: {e}", exc_info=True)
-                        self.show_application_location_dialog()
+                    # Graceful shutdown
+                    logger.info(f"Shutting down")
+                    self.app_model.shutdown()
+
+                    os._exit(0)
+
+                except Exception as e:
+                    logger.error(f"Failed to move application: {e}", exc_info=True)
+                    self.show_application_location_dialog()
 
     def show_application_location_dialog(self):
         QMessageBox.warning(
