@@ -172,6 +172,7 @@ catch {{
         script_extension = ".ps1"
     else:
         # Use the existing Python script content for non-Windows platforms
+        script_extension = ".py"
         script_content = """#!/usr/bin/env python3
 
 import os
@@ -259,7 +260,7 @@ except Exception as e:
     if len(version_list) > 1:
         version = version_list[1]
     else:
-        version = new_executable_path.split("-v")[1]
+        version = os.path.dirname(new_executable_path).split("-v")[1]
     temp_script_name = f"update-sol-desktop-v{version}{script_extension}"
     temp_script_path = os.path.join(archive_directory_path, temp_script_name)
 
