@@ -7,9 +7,8 @@ else
 VENV_BIN_DIR := $(shell if [ -d venv/bin ]; then echo "venv/bin/"; else echo ""; fi)
 endif
 
-console:
-	$(VENV_BIN_DIR)pyinstaller --noconfirm --onedir --strip --add-data=images:images --name="Sol Reader EPUB Uploader" --paths="." --windowed src/main.py
-	./dist/Sol\ Reader\ EPUB\ Uploader/Sol\ Reader\ EPUB\ Uploader  --log-level DEBUG
+run-bundle: bundle  
+	./dist/Sol\ Reader\ EPUB\ Uploader.app/Contents/MacOS/Sol\ Reader\ EPUB\ Uploader --log-level DEBUG  
 
 clean:
 	rm -rf dist

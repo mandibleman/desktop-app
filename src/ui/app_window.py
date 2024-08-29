@@ -833,30 +833,32 @@ class MainWindow(QWidget):
             logger.info(f"Moving to {applications_path}, current path: {current_path}")
 
             if not current_path.startswith(applications_path):
-                try:
-                    new_path = os.path.join(applications_path, app_name)
-                    logger.info(f"Moving to {new_path}")
+                # TODO: Uncomment this when we want to have a button in the show_application_location_dialog 
+                # that moves the app to the Applications folder
+                # try:
+                #     new_path = os.path.join(applications_path, app_name)
+                #     logger.info(f"Moving to {new_path}")
 
-                    if os.path.exists(new_path):
-                        logger.info(f"Removing existing app at {new_path}")
-                        shutil.rmtree(new_path)  # Remove existing app if it exists
+                #     if os.path.exists(new_path):
+                #         logger.info(f"Removing existing app at {new_path}")
+                #         shutil.rmtree(new_path)  # Remove existing app if it exists
 
-                    shutil.move(current_path, new_path)
-                    logger.info(f"Moved to {new_path}")
+                #     shutil.move(current_path, new_path)
+                #     logger.info(f"Moved to {new_path}")
 
-                    # Launch the new app
-                    logger.info(f"Launching new app: {new_path}")
-                    subprocess.Popen(["open", new_path])
+                #     # Launch the new app
+                #     logger.info(f"Launching new app: {new_path}")
+                #     subprocess.Popen(["open", new_path])
 
-                    # Graceful shutdown
-                    logger.info(f"Shutting down")
-                    self.app_model.shutdown()
+                #     # Graceful shutdown
+                #     logger.info(f"Shutting down")
+                #     self.app_model.shutdown()
 
-                    os._exit(0)
+                #     os._exit(0)
 
-                except Exception as e:
-                    logger.error(f"Failed to move application: {e}", exc_info=True)
-                    self.show_application_location_dialog()
+                # except Exception as e:
+                #     logger.error(f"Failed to move application: {e}", exc_info=True)
+            self.show_application_location_dialog()
 
     def show_application_location_dialog(self):
         QMessageBox.warning(
