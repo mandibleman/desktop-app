@@ -833,7 +833,7 @@ class MainWindow(QWidget):
             logger.info(f"Moving to {applications_path}, current path: {current_path}")
 
             if not current_path.startswith(applications_path):
-                # TODO: Uncomment this when we want to have a button in the show_application_location_dialog 
+                # TODO: Uncomment this when we want to have a button in the show_application_location_dialog
                 # that moves the app to the Applications folder
                 # try:
                 #     new_path = os.path.join(applications_path, app_name)
@@ -858,7 +858,7 @@ class MainWindow(QWidget):
 
                 # except Exception as e:
                 #     logger.error(f"Failed to move application: {e}", exc_info=True)
-            self.show_application_location_dialog()
+                self.show_application_location_dialog()
 
     def show_application_location_dialog(self):
         QMessageBox.warning(
