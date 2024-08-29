@@ -250,11 +250,16 @@ except Exception as e:
     logger.error(f"Error during update process: {{e}}", exc_info=True)
 
 # Delete the temporary script
-os.remove(__file__)
+# os.remove(__file__)
 """
 
     # Get the version from the new executable path, which looks like sol-desktop-v0.9.2.exe and get the whole version (0.9.2)
-    version = os.path.basename(new_executable_path).split("-v")[1]
+    logger.info(f"New executable path: {new_executable_path}")
+    version_list = os.path.basename(new_executable_path).split("-v")
+    if len(version_list) > 1:
+        version = version_list[1]
+    else:
+        version = new_executable_path.split("-v")[1]
     temp_script_name = f"update-sol-desktop-v{version}{script_extension}"
     temp_script_path = os.path.join(archive_directory_path, temp_script_name)
 
