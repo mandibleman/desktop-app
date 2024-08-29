@@ -8,4 +8,5 @@ pyserial==3.5
 PySide6_Essentials==6.7.2
 six==1.16.0
 soupsieve==2.5
+requests==2.32.3
 setuptools

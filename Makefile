@@ -7,12 +7,19 @@ else
 VENV_BIN_DIR := $(shell if [ -d venv/bin ]; then echo "venv/bin/"; else echo ""; fi)
 endif
 
+run-bundle: bundle  
+	./dist/Sol\ Reader\ EPUB\ Uploader.app/Contents/MacOS/Sol\ Reader\ EPUB\ Uploader --log-level DEBUG  
+
+clean:
+	rm -rf dist
+	rm -rf build
 req:
 	$(VENV_BIN_DIR)pip install -r requirements.txt
 	$(VENV_BIN_DIR)pip install -r requirements_tools.txt
 
 run:
-	$(VENV_BIN_DIR)python -m src.main
+	$(VENV_BIN_DIR)python -m src.main --debug --log-level DEBUG
+
 
 bundle:
 	$(VENV_BIN_DIR)pyinstaller desktop-app.spec --noconfirm

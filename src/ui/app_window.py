@@ -1,6 +1,8 @@
-import argparse
 import logging
 import os
+import platform
+import shutil
+import subprocess
 import sys
 from concurrent.futures import Future
 from enum import Enum
@@ -42,6 +44,7 @@ from PySide6.QtWidgets import (
     QGraphicsView,
     QHBoxLayout,
     QLabel,
+    QMessageBox,
     QProgressBar,
     QPushButton,
     QStackedWidget,
@@ -50,9 +53,11 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from src.app_restart import is_platform_mac, is_platform_windows, is_python_executable
 from src.assets import resource_path
 from src.client.client import Client, ClientState
 from src.epub.transfer import process_and_transfer_epub
+from src.ui.app_update_dialog import AppUpdateDialog, AppUpdateModel
 
 logger = logging.getLogger(__name__)
 
@@ -534,9 +539,10 @@ class ThreadWorker(QObject):
 
 
 class MainWindow(QWidget):
-    def __init__(self, app_model: AppModel):
+    def __init__(self, app_model: AppModel, log_file_path: str):
         super().__init__()
         self.app_model = app_model
+        self.log_file_path = log_file_path
         self.default_width = 300
         self.default_height = 400
         self.debug_buttons_height = 120
@@ -556,6 +562,22 @@ class MainWindow(QWidget):
         self.setWindowFlags(self.windowFlags() | Qt.WindowType.MSWindowsFixedSizeDialogHint)
 
         self.init_ui()
+
+        self.app_update_model = AppUpdateModel(log_file_path)
+        self.app_update_model.start_check_for_updates()
+        self.app_update_model.update_available.connect(self.on_update_available)
+
+        self.move_app_to_applications_folder_on_mac()
+
+    def on_update_available(self, latest_version, desktop_app_url):
+        logger.info(f"Update available: {latest_version} Desktop App: {desktop_app_url}")
+        if not is_python_executable():
+            self.app_update_dialog = AppUpdateDialog(
+                self.app_update_model, self.app_model, self.log_file_path
+            )
+            self.app_update_dialog.show()
+        else:
+            logger.info("Not updating because not a Python executable: skipping update dialog")
 
     def reload(self):
         # Unhide the debug buttons if debug mode is enabled
@@ -788,3 +810,64 @@ class MainWindow(QWidget):
 
     def closeEvent(self, event):
         self.app_model.shutdown()
+
+    def move_app_to_applications_folder_on_mac(self):
+        # Only move to /Applications on Mac
+        if not is_platform_mac():
+            return
+
+        current_path = QApplication.instance().applicationDirPath()
+        logger.info(f"Checking app path, current path: {current_path}")
+        while not current_path.endswith(".app"):
+            current_path = os.path.dirname(current_path)
+            if current_path == "/":  # Reached root, not an .app bundle
+                logger.error("Not an .app bundle")
+                return
+
+        app_name = os.path.basename(current_path)
+        logger.info(f"Checking app path, app name: {app_name}")
+
+        # Check if the app name contains 'sol' and ends with '.app'
+        if not is_python_executable() and "sol" in app_name.lower() and app_name.lower().endswith(".app"):
+            applications_path = "/Applications"
+            logger.info(f"Moving to {applications_path}, current path: {current_path}")
+
+            if not current_path.startswith(applications_path):
+                # TODO: Uncomment this when we want to have a button in the show_application_location_dialog
+                # that moves the app to the Applications folder
+                # try:
+                #     new_path = os.path.join(applications_path, app_name)
+                #     logger.info(f"Moving to {new_path}")
+
+                #     if os.path.exists(new_path):
+                #         logger.info(f"Removing existing app at {new_path}")
+                #         shutil.rmtree(new_path)  # Remove existing app if it exists
+
+                #     shutil.move(current_path, new_path)
+                #     logger.info(f"Moved to {new_path}")
+
+                #     # Launch the new app
+                #     logger.info(f"Launching new app: {new_path}")
+                #     subprocess.Popen(["open", new_path])
+
+                #     # Graceful shutdown
+                #     logger.info(f"Shutting down")
+                #     self.app_model.shutdown()
+
+                #     os._exit(0)
+
+                # except Exception as e:
+                #     logger.error(f"Failed to move application: {e}", exc_info=True)
+                self.show_application_location_dialog()
+
+    def show_application_location_dialog(self):
+        QMessageBox.warning(
+            self,
+            "Application Location",
+            "This application should be in the Applications folder for best performance.\n\n"
+            "Please move it manually:\n"
+            "1. Quit this application\n"
+            "2. Find 'Sol Reader EPUB Uploader' in Finder\n"
+            "3. Drag and drop it into the Applications folder\n"
+            "4. Restart the app from the Applications folder",
+        )
