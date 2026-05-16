@@ -53,7 +53,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from src.app_restart import is_platform_mac, is_platform_windows, is_python_executable
+from src.app_restart import is_platform_linux, is_platform_mac, is_platform_windows, is_python_executable
 from src.assets import resource_path
 from src.client.client import Client, ClientState
 from src.epub.transfer import process_and_transfer_epub
@@ -564,7 +564,10 @@ class MainWindow(QWidget):
         self.init_ui()
 
         self.app_update_model = AppUpdateModel(log_file_path)
-        self.app_update_model.start_check_for_updates()
+        # The update server only ships macOS and Windows builds, so skip the
+        # check on Linux to avoid a KeyError when parsing the response.
+        if not is_platform_linux():
+            self.app_update_model.start_check_for_updates()
         self.app_update_model.update_available.connect(self.on_update_available)
 
         self.move_app_to_applications_folder_on_mac()

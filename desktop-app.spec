@@ -68,6 +68,14 @@ a = Analysis(
 pyz = PYZ(a.pure)
 
 if platform.system() == "Linux" or platform.system() == "Windows":
+    # PyInstaller cannot embed icons into Linux ELF binaries, so use the PNG
+    # asset (Qt picks it up at runtime as the window icon). Windows still uses
+    # the .ico so it's embedded in the .exe resources.
+    if platform.system() == "Linux":
+        icon_path = "assets/icons/appicon512.png"
+    else:
+        icon_path = "assets/icons/appicon.ico"
+
     # Use the --onefile defaults to distribute as one large executable file
     exe = EXE(
         pyz,
@@ -88,7 +96,7 @@ if platform.system() == "Linux" or platform.system() == "Windows":
         target_arch=None,
         codesign_identity=None,
         entitlements_file=None,
-        icon=["assets/icons/appicon.ico"],
+        icon=[icon_path],
     )
 
 elif platform.system() == "Darwin":
