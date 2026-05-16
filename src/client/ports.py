@@ -59,6 +59,15 @@ def find_ports_matching(match_func: callable, sort: callable = None) -> list[str
     if sort is not None:
         matching_ports.sort(key=sort)
 
+    if not matching_ports:
+        # Log what was actually seen so port-detection mismatches (wrong
+        # description, unexpected serial-number casing, etc.) are easy to spot.
+        candidates = [
+            f"{p.device} (desc={p.description!r}, serial={p.serial_number!r}, hwid={p.hwid!r})"
+            for p in ports
+        ]
+        logger.debug(f"No matching ports. Candidates: {candidates}")
+
     return [port.device for port in matching_ports]
 
 
@@ -76,8 +85,12 @@ def find_ports_by_serial_number(serial_number) -> list[str]:
     # 'USB VID:PID=303A:4002 SER=SOLTEST LOCATION=1-2.4.4:x.2' - for the tester logging interface
     # Hopefully this is more reliable than Windows' COM port enumeration order
     # (which reversed the order on one NED machine)
+    # Match case-insensitively: on Linux, the Sol Reader firmware reports its
+    # USB iSerial as "solreader" (lowercase), while on Windows it appears as
+    # "SOLREADER". Comparing in a single case keeps both platforms working.
+    needle = serial_number.lower()
     return find_ports_matching(
-        lambda port: port.serial_number is not None and serial_number in port.serial_number,
+        lambda port: port.serial_number is not None and needle in port.serial_number.lower(),
         lambda p: p.usb_info(),
     )
 
@@ -105,6 +118,13 @@ def wait_for_not_none(find_port: callable, timeout) -> Optional[str]:
 def find_usb_jtag_ports() -> list[str]:
     if platform.system() == "Windows":
         return find_ports_by_hwid("USB VID:PID=303A:1001")
+    elif platform.system() == "Linux":
+        # Prefer the VID:PID match; fall back to description in case udev provides
+        # a different product string.
+        ports = find_ports_by_hwid("USB VID:PID=303A:1001")
+        if ports:
+            return ports
+        return find_ports_by_device_name("USB JTAG/serial debug unit")
     else:
         return find_ports_by_device_name("USB JTAG/serial debug unit")
 
@@ -123,6 +143,8 @@ def wait_for_usb_jtag_port(timeout=10) -> Optional[str]:
 def find_tester_port() -> Optional[str]:
     if platform.system() == "Windows":
         return port_by_index(find_windows_com_ports("303A", "4002", "SOLTEST"), 0)
+    elif platform.system() == "Linux":
+        return port_by_index(find_ports_by_serial_number("SOLTEST"), 0)
     else:
         return port_by_index(find_ports_by_device_name("SOL Mainframe ICT"), 0)
 
@@ -137,6 +159,8 @@ def wait_for_tester_port(timeout=10) -> Optional[str]:
 def find_tester_logging_port() -> Optional[str]:
     if platform.system() == "Windows":
         return port_by_index(find_windows_com_ports("303A", "4002", "SOLTEST"), 1)
+    elif platform.system() == "Linux":
+        return port_by_index(find_ports_by_serial_number("SOLTEST"), 1)
     else:
         return port_by_index(find_ports_by_device_name("SOL Mainframe ICT"), 1)
 
@@ -151,6 +175,8 @@ def wait_for_tester_logging_port(timeout=10) -> Optional[str]:
 def find_solreader_control_port() -> Optional[str]:
     if platform.system() == "Windows":
         return port_by_index(find_windows_com_ports("303A", "4002", "SOLREADER"), 0)
+    elif platform.system() == "Linux":
+        return port_by_index(find_ports_by_serial_number("SOLREADER"), 0)
     else:
         return port_by_index(find_ports_by_device_name("Sol Reader"), 0)
 
@@ -165,6 +191,8 @@ def wait_for_solreader_control_port(timeout=10) -> Optional[str]:
 def find_solreader_logging_port() -> Optional[str]:
     if platform.system() == "Windows":
         return port_by_index(find_windows_com_ports("303A", "4002", "SOLREADER"), 1)
+    elif platform.system() == "Linux":
+        return port_by_index(find_ports_by_serial_number("SOLREADER"), 1)
     else:
         return port_by_index(find_ports_by_device_name("Sol Reader"), 1)
 

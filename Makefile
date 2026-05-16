@@ -10,6 +10,9 @@ endif
 run-bundle: bundle  
 	./dist/Sol\ Reader\ EPUB\ Uploader.app/Contents/MacOS/Sol\ Reader\ EPUB\ Uploader --log-level DEBUG  
 
+run-bundle-linux: bundle
+	./dist/Sol\ Reader\ EPUB\ Uploader --log-level DEBUG
+
 clean:
 	rm -rf dist
 	rm -rf build

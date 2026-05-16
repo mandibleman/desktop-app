@@ -17,6 +17,10 @@ def is_platform_windows():
     return platform.system() == "Windows"
 
 
+def is_platform_linux():
+    return platform.system() == "Linux"
+
+
 def restart_app(args=None, executable=None):
     current_args = args if args else sys.argv[1:]
     if not executable:
